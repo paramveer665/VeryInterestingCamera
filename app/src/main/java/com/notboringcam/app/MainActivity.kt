@@ -93,8 +93,8 @@ class MainActivity : ComponentActivity() {
         cameraController = CameraController(
             context = this,
             glRenderer = glRenderer,
-            onCapabilitiesChanged = { minZ, maxZ, hasFlash, supportsHardwareEv ->
-                viewModel.updateCameraCapabilities(minZ, maxZ, hasFlash, supportsHardwareEv)
+            onCapabilitiesChanged = { minZ, maxZ, hasFlash, supportsHardwareEv, supportsRawDng ->
+                viewModel.updateCameraCapabilities(minZ, maxZ, hasFlash, supportsHardwareEv, supportsRawDng)
             },
             onError = { msg -> viewModel.showStatus(msg) }
         )
@@ -130,6 +130,14 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(state.evBias, state.highlightProtectEnabled) {
                     val opticalEv = state.evBias - if (state.highlightProtectEnabled) 0.5f else 0f
                     cameraController.setExposureEv(opticalEv)
+                }
+
+                LaunchedEffect(state.aeAwbLocked) {
+                    cameraController.setAeAwbLock(state.aeAwbLocked)
+                }
+
+                LaunchedEffect(state.preProcessingMode) {
+                    cameraController.setPreProcessingMode(state.preProcessingMode)
                 }
 
                 LaunchedEffect(state.zoomRatio) {
@@ -205,6 +213,22 @@ class MainActivity : ComponentActivity() {
                                         feedbackEngine.playToggleClack()
                                         viewModel.toggleHighlightProtect()
                                     },
+                                    onToggleAeAwbLock = {
+                                        feedbackEngine.playToggleClack()
+                                        viewModel.toggleAeAwbLock()
+                                    },
+                                    onCyclePreProcessing = {
+                                        feedbackEngine.playPresetSnap()
+                                        viewModel.cyclePreProcessingMode()
+                                    },
+                                    onToggleRawDng = {
+                                        feedbackEngine.playToggleClack()
+                                        viewModel.toggleRawDng()
+                                    },
+                                    onToggleCleanMaster = {
+                                        feedbackEngine.playToggleClack()
+                                        viewModel.toggleCleanMaster()
+                                    },
                                     onSwitchCamera = {
                                         feedbackEngine.playToggleClack()
                                         cameraController.switchCamera()
@@ -226,14 +250,25 @@ class MainActivity : ComponentActivity() {
                                         feedbackEngine.playToggleClack()
                                         viewModel.triggerShutterWithTimer {
                                             feedbackEngine.playShutterClick()
-                                            cameraController.captureStillJpeg(
-                                                onCaptured = { bytes, rot, mirror ->
-                                                    viewModel.processAndSaveCapture(bytes, rot, mirror)
-                                                },
-                                                onCaptureError = { err ->
-                                                    viewModel.showStatus("Capture failed: ${err.message}")
-                                                }
-                                            )
+                                            if (state.rawDngEnabled && state.supportsRawDng) {
+                                                cameraController.captureRawAndJpeg(
+                                                    onCaptured = { bytes, dngBytes, rot, mirror ->
+                                                        viewModel.processAndSaveCapture(bytes, rot, mirror, dngBytes)
+                                                    },
+                                                    onCaptureError = { err ->
+                                                        viewModel.showStatus("Capture failed: ${err.message}")
+                                                    }
+                                                )
+                                            } else {
+                                                cameraController.captureStillJpeg(
+                                                    onCaptured = { bytes, rot, mirror ->
+                                                        viewModel.processAndSaveCapture(bytes, rot, mirror)
+                                                    },
+                                                    onCaptureError = { err ->
+                                                        viewModel.showStatus("Capture failed: ${err.message}")
+                                                    }
+                                                )
+                                            }
                                         }
                                     },
                                     onOpenTasteMatch = {

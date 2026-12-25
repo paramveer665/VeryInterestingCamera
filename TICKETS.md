@@ -7,7 +7,7 @@ Audit performed from a light, rays, optics, and mobile photography perspective. 
 | **OPT-001** | P0 | Exposure / Metering | Decouple optical sensor EV from shader EV + Highlight-Safe (ETTR) metering | DONE |
 | **OPT-002** | P0 | Color / Light Science | Linear-light white balance & chromaticity-preserving filmic highlight roll-off | DONE |
 | **OPT-003** | P1 | Rays / Optics | 12-tap dual-ring linear optical PSF halation + Pro-Mist optical bloom | DONE |
-| **OPT-004** | P0 | RAW / ISP Pre-Processing | Clean Camera2 ISP pre-processing, AE/AWB lock, real RAW (`.dng`), clean master & linear preprocessor | OPEN |
+| **OPT-004** | P0 | RAW / ISP Pre-Processing | Clean Camera2 ISP pre-processing, AE/AWB lock, real RAW (`.dng`), clean master & linear preprocessor | DONE |
 | **OPT-005** | P1 | Light Metering | Real-time RGB histogram, dynamic range & Kelvin advisories, and GPU highlight zebras | OPEN |
 | **OPT-006** | P1 | Bit-Depth / Metadata | 1-LSB TPDF anti-banding dithering & full optical camera EXIF preservation | OPEN |
 | **OPT-007** | P1 | Color / Taste / LUT | Skin-tone protection guard, highlight roll-off taste extraction & gamut-safe 3D LUT calibration | OPEN |

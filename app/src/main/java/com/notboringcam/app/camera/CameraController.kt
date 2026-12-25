@@ -2,7 +2,15 @@ package com.notboringcam.app.camera
 
 import android.content.Context
 import android.graphics.SurfaceTexture
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CaptureRequest
 import android.view.Surface
+import androidx.annotation.OptIn
+import androidx.camera.camera2.interop.Camera2CameraControl
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.CaptureRequestOptions
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
@@ -16,19 +24,27 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import com.notboringcam.app.gl.CameraGlRenderer
 import com.notboringcam.app.model.FlashModeOption
+import com.notboringcam.app.model.PreProcessingMode
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 /**
- * Manages CameraX lifecycle binding, routing Preview directly into CameraGlRenderer's SurfaceTexture
- * and exposing full-resolution ImageCapture + exposure/zoom/flash/tap-to-focus controls.
+ * Manages CameraX lifecycle binding with clean Camera2 ISP pre-processing,
+ * AE/AWB lock, RAW_SENSOR (.dng) capture handoff, exposure/zoom/flash/tap-to-focus.
  */
+@OptIn(ExperimentalCamera2Interop::class)
 class CameraController(
     private val context: Context,
     private val glRenderer: CameraGlRenderer,
-    private val onCapabilitiesChanged: (minZoom: Float, maxZoom: Float, hasFlash: Boolean, supportsHardwareEv: Boolean) -> Unit,
+    private val onCapabilitiesChanged: (
+        minZoom: Float,
+        maxZoom: Float,
+        hasFlash: Boolean,
+        supportsHardwareEv: Boolean,
+        supportsRawDng: Boolean
+    ) -> Unit,
     private val onError: (String) -> Unit
 ) {
     private val captureExecutor: ExecutorService = Executors.newSingleThreadExecutor()
@@ -36,6 +52,7 @@ class CameraController(
 
     private var cameraProvider: ProcessCameraProvider? = null
     private var activeCamera: Camera? = null
+    private var activeCameraId: String? = null
     private var imageCapture: ImageCapture? = null
     private var currentPreview: Preview? = null
     private var surfaceTexture: SurfaceTexture? = null
@@ -43,7 +60,10 @@ class CameraController(
 
     var isFrontCamera: Boolean = false
         private set
+    var preProcessingMode: PreProcessingMode = PreProcessingMode.NATURAL_CLEAN
+        private set
     private var flashOption: FlashModeOption = FlashModeOption.OFF
+    private var aeAwbLocked: Boolean = false
 
     fun onSurfaceTextureAvailable(owner: LifecycleOwner, st: SurfaceTexture) {
         surfaceTexture = st
@@ -55,6 +75,39 @@ class CameraController(
         lifecycleOwner = owner
         val st = surfaceTexture ?: return
         bindCamera(owner, st)
+    }
+
+    fun setPreProcessingMode(mode: PreProcessingMode) {
+        if (preProcessingMode == mode) return
+        preProcessingMode = mode
+        val owner = lifecycleOwner ?: return
+        val st = surfaceTexture ?: return
+        bindCamera(owner, st)
+    }
+
+    private fun applyIspOptions(extender: Camera2Interop.Extender<*>, mode: PreProcessingMode) {
+        when (mode) {
+            PreProcessingMode.NATURAL_CLEAN -> {
+                extender.setCaptureRequestOption(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_OFF)
+                extender.setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_MINIMAL)
+                extender.setCaptureRequestOption(CaptureRequest.SHADING_MODE, CaptureRequest.SHADING_MODE_HIGH_QUALITY)
+                extender.setCaptureRequestOption(CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE, CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE_HIGH_QUALITY)
+                extender.setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON)
+            }
+            PreProcessingMode.FLAT_PROTECT -> {
+                extender.setCaptureRequestOption(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_OFF)
+                extender.setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_MINIMAL)
+                extender.setCaptureRequestOption(CaptureRequest.SHADING_MODE, CaptureRequest.SHADING_MODE_HIGH_QUALITY)
+                extender.setCaptureRequestOption(CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE, CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE_HIGH_QUALITY)
+                extender.setCaptureRequestOption(CaptureRequest.TONEMAP_MODE, CaptureRequest.TONEMAP_MODE_FAST)
+                extender.setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON)
+            }
+            PreProcessingMode.STANDARD -> {
+                extender.setCaptureRequestOption(CaptureRequest.SHADING_MODE, CaptureRequest.SHADING_MODE_HIGH_QUALITY)
+                extender.setCaptureRequestOption(CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE, CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE_HIGH_QUALITY)
+                extender.setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON)
+            }
+        }
     }
 
     private fun bindCamera(owner: LifecycleOwner, st: SurfaceTexture) {
@@ -70,7 +123,9 @@ class CameraController(
                     CameraSelector.DEFAULT_BACK_CAMERA
                 }
 
-                val preview = Preview.Builder()
+                val previewBuilder = Preview.Builder()
+                applyIspOptions(Camera2Interop.Extender(previewBuilder), preProcessingMode)
+                val preview = previewBuilder
                     .build()
                     .also { p ->
                         p.setSurfaceProvider(mainExecutor) { request ->
@@ -86,10 +141,11 @@ class CameraController(
                         }
                     }
 
-                val capture = ImageCapture.Builder()
+                val captureBuilder = ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                     .setFlashMode(mapFlashMode(flashOption))
-                    .build()
+                applyIspOptions(Camera2Interop.Extender(captureBuilder), preProcessingMode)
+                val capture = captureBuilder.build()
 
                 provider.unbindAll()
                 val camera = provider.bindToLifecycle(owner, selector, preview, capture)
@@ -97,17 +153,41 @@ class CameraController(
                 currentPreview = preview
                 imageCapture = capture
 
+                val c2Info = Camera2CameraInfo.from(camera.cameraInfo)
+                activeCameraId = c2Info.cameraId
+                val caps = c2Info.getCameraCharacteristic(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+                val supportsRaw = caps?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW) == true
+
                 camera.cameraControl.enableTorch(flashOption == FlashModeOption.TORCH)
+                applyAeAwbLockToActiveCamera()
 
                 val zoomState = camera.cameraInfo.zoomState.value
                 val minZ = zoomState?.minZoomRatio ?: 1.0f
                 val maxZ = zoomState?.maxZoomRatio ?: 5.0f
                 val supportsEv = camera.cameraInfo.exposureState.isExposureCompensationSupported
-                onCapabilitiesChanged(minZ, maxZ, camera.cameraInfo.hasFlashUnit(), supportsEv)
+                onCapabilitiesChanged(minZ, maxZ, camera.cameraInfo.hasFlashUnit(), supportsEv, supportsRaw)
             } catch (t: Throwable) {
                 onError("Camera bind failed: ${t.message ?: "unknown error"}")
             }
         }, mainExecutor)
+    }
+
+    fun setAeAwbLock(locked: Boolean) {
+        aeAwbLocked = locked
+        applyAeAwbLockToActiveCamera()
+    }
+
+    private fun applyAeAwbLockToActiveCamera() {
+        val camera = activeCamera ?: return
+        try {
+            val opts = CaptureRequestOptions.Builder()
+                .setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, aeAwbLocked)
+                .setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, aeAwbLocked)
+                .build()
+            Camera2CameraControl.from(camera.cameraControl).setCaptureRequestOptions(opts)
+        } catch (_: Throwable) {
+            // Non-fatal on devices that ignore AE/AWB lock keys
+        }
     }
 
     fun switchCamera() {
@@ -152,10 +232,6 @@ class CameraController(
         camera.cameraControl.startFocusAndMetering(action)
     }
 
-    /**
-     * Captures a raw JPEG frame from CameraX for direct OpenGL ES 3.0 burn-in.
-     * Always closes ImageProxy inside finally/use to prevent stalls.
-     */
     fun captureStillJpeg(
         onCaptured: (jpegBytes: ByteArray, rotationDegrees: Int, mirrored: Boolean) -> Unit,
         onCaptureError: (Throwable) -> Unit
@@ -186,6 +262,46 @@ class CameraController(
                 }
             }
         )
+    }
+
+    /**
+     * Momentarily releases CameraX, captures synchronized RAW_SENSOR (.dng) + JPEG via Camera2,
+     * then seamlessly rebinds the live viewfinder. Falls back to standard JPEG on error.
+     */
+    fun captureRawAndJpeg(
+        onCaptured: (jpegBytes: ByteArray, dngBytes: ByteArray?, rotationDegrees: Int, mirrored: Boolean) -> Unit,
+        onCaptureError: (Throwable) -> Unit
+    ) {
+        val camId = activeCameraId
+        val provider = cameraProvider
+        val owner = lifecycleOwner
+        val st = surfaceTexture
+        val rotation = activeCamera?.cameraInfo?.sensorRotationDegrees ?: 90
+        if (camId == null || provider == null || owner == null || st == null) {
+            captureStillJpeg({ bytes, rot, mir -> onCaptured(bytes, null, rot, mir) }, onCaptureError)
+            return
+        }
+
+        mainExecutor.execute {
+            provider.unbindAll()
+            captureExecutor.execute {
+                try {
+                    val payload = Camera2RawCaptureHelper.captureSynchronized(
+                        context = context,
+                        cameraId = camId,
+                        rotationDegrees = rotation
+                    )
+                    mainExecutor.execute { bindCamera(owner, st) }
+                    onCaptured(payload.jpegBytes, payload.dngBytes, payload.rotationDegrees, isFrontCamera)
+                } catch (t: Throwable) {
+                    mainExecutor.execute {
+                        bindCamera(owner, st)
+                        onError("RAW fallback to JPEG: ${t.message}")
+                    }
+                    onCaptureError(t)
+                }
+            }
+        }
     }
 
     fun shutdown() {

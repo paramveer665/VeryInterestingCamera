@@ -175,6 +175,68 @@ object MediaStoreRepository {
         }
     }
 
+    fun saveRawDng(
+        context: Context,
+        dngBytes: ByteArray,
+        presetName: String,
+        dateTakenMs: Long = System.currentTimeMillis()
+    ): String {
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date(dateTakenMs))
+        val safePreset = presetName.replace(Regex("[^A-Za-z0-9]+"), "_").trim('_').ifEmpty { "RAW" }
+        val fileName = "NBCAM_${stamp}_${safePreset}.dng"
+
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/x-adobe-dng")
+            put(MediaStore.Images.Media.DATE_TAKEN, dateTakenMs)
+            put(MediaStore.Images.Media.DATE_ADDED, dateTakenMs / 1000L)
+            put(MediaStore.Images.Media.DESCRIPTION, "RAW DNG · !Cam Preset: $presetName")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, RELATIVE_PATH_VALUE)
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            } else {
+                @Suppress("DEPRECATION")
+                val dir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
+                    ALBUM_FOLDER
+                )
+                dir.mkdirs()
+                @Suppress("DEPRECATION")
+                put(MediaStore.Images.Media.DATA, File(dir, fileName).absolutePath)
+            }
+        }
+
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: throw IllegalStateException("MediaStore failed to allocate DNG URI for $fileName")
+        try {
+            resolver.openOutputStream(uri)?.use { out ->
+                out.write(dngBytes)
+            } ?: throw IllegalStateException("Could not open DNG output stream")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+            }
+        } catch (t: Throwable) {
+            resolver.delete(uri, null, null)
+            throw t
+        }
+        return fileName
+    }
+
+    fun saveCleanMasterJpeg(
+        context: Context,
+        bitmap: Bitmap,
+        dateTakenMs: Long = System.currentTimeMillis()
+    ): CapturedPhotoItem {
+        return saveBurnedInJpeg(
+            context = context,
+            bitmap = bitmap,
+            presetName = "MASTER",
+            dateTakenMs = dateTakenMs,
+            jpegQuality = 97
+        )
+    }
+
     fun writeCacheShareFile(context: Context, fileName: String, content: String): File {
         val dir = File(context.cacheDir, "exports")
         dir.mkdirs()

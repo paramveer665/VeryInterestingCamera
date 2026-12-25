@@ -61,6 +61,12 @@ enum class FlashModeOption(val label: String) {
     TORCH("LED")
 }
 
+enum class PreProcessingMode(val label: String) {
+    NATURAL_CLEAN("CLEAN"),
+    STANDARD("STD"),
+    FLAT_PROTECT("FLAT")
+}
+
 enum class PresetSource(val label: String) {
     BUILT_IN("FACTORY"),
     CUSTOM("CUSTOM"),

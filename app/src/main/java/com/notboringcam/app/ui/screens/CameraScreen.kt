@@ -88,6 +88,10 @@ fun CameraScreen(
     onSplitPositionChange: (Float) -> Unit,
     onToggleSound: () -> Unit,
     onToggleHighlightProtect: () -> Unit,
+    onToggleAeAwbLock: () -> Unit,
+    onCyclePreProcessing: () -> Unit,
+    onToggleRawDng: () -> Unit,
+    onToggleCleanMaster: () -> Unit,
     onSwitchCamera: () -> Unit,
     onSelectDialMode: (DialMode) -> Unit,
     onDialStep: (Int) -> Unit,
@@ -208,29 +212,44 @@ fun CameraScreen(
             )
         }
 
-        // 1b. Optics & Light Metering Rail
+        // 1b. Optics, RAW & Light Metering Rail
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
                 .background(NbColors.DeckAnodized)
                 .border(1.dp, NbColors.BevelHighlight.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                .padding(horizontal = 8.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(horizontal = 6.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             PhysicalToggleButton(
-                label = "HL SAFE",
+                label = "HL",
                 active = state.highlightProtectEnabled,
                 ledColor = NbColors.AmberLed,
                 compact = true,
                 onClick = onToggleHighlightProtect
             )
-            Text(
-                text = if (state.highlightProtectEnabled) "ETTR -0.5 EV · SHADOW LIFT" else if (state.supportsHardwareEv) "SENSOR EV" else "SHADER EV",
-                fontFamily = FontFamily.Monospace,
-                fontSize = 8.5.sp,
-                color = NbColors.AluminumMuted
+            PhysicalToggleButton(
+                label = "AE-L",
+                active = state.aeAwbLocked,
+                ledColor = NbColors.SignalOrange,
+                compact = true,
+                onClick = onToggleAeAwbLock
+            )
+            PhysicalToggleButton(
+                label = state.preProcessingMode.label,
+                active = state.preProcessingMode.name != "STANDARD",
+                ledColor = NbColors.ReadySage,
+                compact = true,
+                onClick = onCyclePreProcessing
+            )
+            PhysicalToggleButton(
+                label = if (state.supportsRawDng) "RAW+J" else "MSTR",
+                active = if (state.supportsRawDng) state.rawDngEnabled else state.saveCleanMaster,
+                ledColor = NbColors.SkyLut,
+                compact = true,
+                onClick = if (state.supportsRawDng) onToggleRawDng else onToggleCleanMaster
             )
         }
 

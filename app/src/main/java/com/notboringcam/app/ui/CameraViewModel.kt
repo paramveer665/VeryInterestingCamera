@@ -66,6 +66,11 @@ data class CameraUiState(
     val evBias: Float = 0f,
     val supportsHardwareEv: Boolean = true,
     val highlightProtectEnabled: Boolean = false,
+    val preProcessingMode: com.notboringcam.app.model.PreProcessingMode = com.notboringcam.app.model.PreProcessingMode.NATURAL_CLEAN,
+    val aeAwbLocked: Boolean = false,
+    val supportsRawDng: Boolean = false,
+    val rawDngEnabled: Boolean = false,
+    val saveCleanMaster: Boolean = false,
     val zoomRatio: Float = 1.0f,
     val minZoom: Float = 1.0f,
     val maxZoom: Float = 5.0f,
@@ -281,13 +286,39 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(highlightProtectEnabled = !it.highlightProtectEnabled) }
     }
 
-    fun updateCameraCapabilities(minZoom: Float, maxZoom: Float, hasFlash: Boolean, supportsHardwareEv: Boolean) {
+    fun toggleAeAwbLock() {
+        _uiState.update { it.copy(aeAwbLocked = !it.aeAwbLocked) }
+    }
+
+    fun cyclePreProcessingMode() {
+        val modes = com.notboringcam.app.model.PreProcessingMode.entries
+        val cur = _uiState.value.preProcessingMode
+        val next = modes[(modes.indexOf(cur) + 1) % modes.size]
+        _uiState.update { it.copy(preProcessingMode = next) }
+    }
+
+    fun toggleRawDng() {
+        _uiState.update { it.copy(rawDngEnabled = !it.rawDngEnabled) }
+    }
+
+    fun toggleCleanMaster() {
+        _uiState.update { it.copy(saveCleanMaster = !it.saveCleanMaster) }
+    }
+
+    fun updateCameraCapabilities(
+        minZoom: Float,
+        maxZoom: Float,
+        hasFlash: Boolean,
+        supportsHardwareEv: Boolean,
+        supportsRawDng: Boolean
+    ) {
         _uiState.update {
             it.copy(
                 minZoom = minZoom,
                 maxZoom = maxZoom.coerceAtLeast(minZoom),
                 hasFlash = hasFlash,
                 supportsHardwareEv = supportsHardwareEv,
+                supportsRawDng = supportsRawDng,
                 zoomRatio = it.zoomRatio.coerceIn(minZoom, maxZoom.coerceAtLeast(minZoom))
             )
         }
@@ -316,13 +347,15 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     fun processAndSaveCapture(
         jpegBytes: ByteArray,
         rotationDegrees: Int,
-        mirrored: Boolean
+        mirrored: Boolean,
+        dngBytes: ByteArray? = null
     ) {
         val state = _uiState.value
         val preset = state.activePreset
         val lut = state.activeLut
         val digitalEvFallback = if (state.supportsHardwareEv) 0f else state.evBias
         val highlightProtect = state.highlightProtectEnabled
+        val saveMaster = state.saveCleanMaster
 
         viewModelScope.launch {
             _uiState.update { it.copy(shutterPulse = true, isBurningCapture = true) }
@@ -330,32 +363,48 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.update { it.copy(shutterPulse = false) }
 
             try {
-                val item = withContext(Dispatchers.Default) {
+                val (saved, thumb, savedDng) = withContext(Dispatchers.Default) {
+                    val now = System.currentTimeMillis()
+                    val app = getApplication<Application>()
                     val upright = BitmapImageAdapter.decodeCapturedJpeg(jpegBytes, rotationDegrees, mirrored)
+                    if (saveMaster) {
+                        MediaStoreRepository.saveCleanMasterJpeg(app, upright, dateTakenMs = now)
+                    }
+                    val dngName = if (dngBytes != null) {
+                        MediaStoreRepository.saveRawDng(app, dngBytes, preset.name, dateTakenMs = now)
+                    } else null
+
                     val burned = ImageBurnInProcessor.burnIn(
                         sourceBitmap = upright,
                         preset = preset,
                         lut3D = lut,
                         digitalEvFallback = digitalEvFallback,
-                        highlightProtect = highlightProtect
+                        highlightProtect = highlightProtect,
+                        timestampMs = now
                     )
                     if (burned !== upright) upright.recycle()
 
-                    val saved = MediaStoreRepository.saveBurnedInJpeg(
-                        context = getApplication(),
+                    val savedItem = MediaStoreRepository.saveBurnedInJpeg(
+                        context = app,
                         bitmap = burned,
-                        presetName = preset.name
+                        presetName = preset.name,
+                        dateTakenMs = now
                     )
-                    val thumb = Bitmap.createScaledBitmap(burned, 140, 140, true)
+                    val previewThumb = Bitmap.createScaledBitmap(burned, 140, 140, true)
                     burned.recycle()
-                    saved to thumb
+                    Triple(savedItem, previewThumb, dngName)
+                }
+                val suffix = when {
+                    savedDng != null -> " + DNG"
+                    saveMaster -> " + MASTER"
+                    else -> ""
                 }
                 _uiState.update {
                     it.copy(
                         isBurningCapture = false,
-                        lastShotThumbnail = item.second,
-                        recentShots = listOf(item.first) + it.recentShots,
-                        statusMessage = "Burned in with ${preset.name} → DCIM/NotBoringCam"
+                        lastShotThumbnail = thumb,
+                        recentShots = listOf(saved) + it.recentShots,
+                        statusMessage = "Burned in ${preset.name}$suffix → DCIM/NotBoringCam"
                     )
                 }
             } catch (t: Throwable) {
