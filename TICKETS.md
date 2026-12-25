@@ -11,7 +11,7 @@ Audit performed from a light, rays, optics, and mobile photography perspective. 
 | **OPT-005** | P1 | Light Metering | Real-time RGB histogram, dynamic range & Kelvin advisories, and GPU highlight zebras | DONE |
 | **OPT-006** | P1 | Bit-Depth / Metadata | 1-LSB TPDF anti-banding dithering & full optical camera EXIF preservation | DONE |
 | **OPT-007** | P1 | Color / Taste / LUT | Skin-tone protection guard, highlight roll-off taste extraction & gamut-safe 3D LUT calibration | DONE |
-| **OPT-008** | P0 | CI/CD / Release | GitHub Actions Android CI/CD (test, lint, debug/release APK artifacts, tag releases) & repo publish | OPEN |
+| **OPT-008** | P0 | CI/CD / Release | GitHub Actions Android CI/CD (test, lint, debug/release APK artifacts, tag releases) & repo publish | DONE |
 
 ---
 

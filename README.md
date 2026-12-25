@@ -1,9 +1,11 @@
 # !Cam — NotBoringCamera (Native Android)
 
-A tactile, hardware-inspired Android camera app (Kotlin, Jetpack Compose, CameraX, OpenGL ES 3.0) built around two core ideas:
+[![Android CI](https://github.com/paramveer665/NotBoringCamera/actions/workflows/android-ci.yml/badge.svg)](https://github.com/paramveer665/NotBoringCamera/actions/workflows/android-ci.yml)
 
-1. **Match Your Editing Taste**: Pick **1–5 edited photos** from your phone gallery to extract a unified editable taste preset (tone curve, matte fade, white balance, split toning, 8-band selective HSL, film grain, optical vignette, highlight halation, OKLab 5-swatch palette, consistency score, and style tags) — or pick a **Before / After pair** to calibrate an exact **17³ 3D LUT** using ridge-regularized 3×4 affine fitting, monotone per-channel residual curves, trilinear 3D lattice residual splatting, and 12-iteration Jacobi Laplacian diffusion.
-2. **Burn It In Straight Out of Camera**: Preview your preset or calibrated 3D LUT live at 60fps in the OpenGL ES 3.0 viewfinder (with interactive drag **RAW ↔ BURN-IN** split curtain), tweak dials on a tactile knurled thumbwheel with synthesized mechanical click audio & haptics, and burn the exact color grade, crop aspect ratio, optional gallery/instant/film print border, and quartz `'YY MM DD` date stamp straight into saved JPEGs in `DCIM/NotBoringCam`.
+A tactile, hardware-inspired Android camera app (Kotlin, Jetpack Compose, CameraX `1.4.0`, Camera2 Interop, OpenGL ES `3.0`) built around two core ideas:
+
+1. **Match Your Editing Taste**: Pick **1–5 edited photos** from your phone gallery to extract a unified editable taste preset (tone curve, matte fade, highlight roll-off, subtle bloom, white balance, split toning, 8-band selective HSL, film grain, optical vignette, highlight halation, OKLab 5-swatch palette, consistency score, and style tags) — or pick a **Before / After pair** to calibrate an exact **17³ 3D LUT** using ridge-regularized 3×4 affine fitting, monotone per-channel residual curves, trilinear 3D lattice residual splatting, 12-iteration Jacobi Laplacian diffusion, soft corner anchoring, and neutral diagonal monotonicity enforcement.
+2. **Burn It In Straight Out of Camera**: Preview your preset or calibrated 3D LUT live in the OpenGL ES `3.0` viewfinder (with interactive drag **RAW ↔ BURN-IN** split curtain, real-time RGB/Luma histogram, scene advisories, and live-only clipping zebras), tweak dials on a tactile knurled thumbwheel with synthesized mechanical click audio & haptics, and burn the exact color grade, crop aspect ratio, optional gallery/instant/film print border, and quartz `'YY MM DD` date stamp straight into saved JPEGs in `DCIM/NotBoringCam`.
 
 ---
 
@@ -12,14 +14,22 @@ A tactile, hardware-inspired Android camera app (Kotlin, Jetpack Compose, Camera
 - **Tactile !Camera-Inspired Hardware UI**
   - Matte graphite chassis (`#141517`), brushed anodized deck, beveled keycaps with LED status dots, ceramic & signal-orange two-stage shutter button, and monospace LCD telemetry strip.
   - **Machined Knurled Thumbwheel** switching across `PRESET`, `EV`, `WARM`, `GRAIN`, `LUT`, and `ZOOM` with procedural 44.1 kHz mechanical click/detent sounds and `VibrationEffect` haptics.
+  - **Optics, RAW & Light Metering Rail** (`HL`, `AE-L`, `CLEAN`/`STD`/`FLAT`, `RAW+J`/`MSTR`, `HIST`, `ZBR`).
   - Live aspect-ratio matte framing (`4:3`, `3:2`, `16:9`, `1:1`, `65:24` XPan), grid overlays (`3×3`, Golden Ratio, Crosshair), tap-to-focus bracket reticle, pinch-to-zoom, self-timer (`3s`/`10s`), flash/torch cycling, and interactive **Split Compare Curtain**.
+- **Optical & Light Science Upgrades (`OPT-001` – `OPT-007`)**
+  - **Decoupled Sensor EV + HL-Safe (ETTR)**: Hardware exposure compensation applies strictly at the optical sensor (never doubled in the shader); `HL` biases exposure `-0.5 EV` while lifting linear shadows/midtones and strengthening the highlight shoulder.
+  - **Linear-Light White Balance & Filmic Highlight Roll-Off**: White balance and rational chromaticity-preserving highlight compression (`highlightRolloff`) run in extended unclamped linear light prior to sRGB encoding.
+  - **12-Tap Dual-Ring Optical PSF Halation & Pro-Mist Bloom**: Replaces cross-shaped gamma `max()` halation with a circular 12-tap linear scatter kernel driving filmic halation and soft diffusion bloom before final roll-off.
+  - **Clean Camera2 ISP Pre-Processing & RAW `.dng`**: `CLEAN`/`FLAT` ISP modes via `Camera2Interop` (`EDGE_MODE_OFF`, `NOISE_REDUCTION_MODE_MINIMAL`, high-quality shading/CA correction, OIS ON), `AE-L`/`AWB-L` lock, synchronized `RAW_SENSOR` `.dng` + JPEG capture via `DngCreator`, optional ungraded `MASTER` JPEG save, and pure-Kotlin `LinearLightPreprocessor` (raw normalization, magenta highlight reconstruction, OKLab shadow-only chroma denoise).
+  - **Real-Time Light Metering & Live Zebras**: 32-bin RGB + Luma histogram (`ImageAnalysis` `RGBA_8888`, ~6 Hz), highlight clip %, shadow crush %, DR stops, McCamy Kelvin CCT, scene advisories, and live-only diagonal highlight/shadow clipping zebras (`CAMERA_FRAGMENT_SHADER` only — never burned into saved photos).
+  - **1-LSB TPDF Anti-Banding Dither & Full Optical EXIF**: Triangular-PDF dithering prevents sky/vignette banding in 8-bit JPEG output while preserving `Make`, `Model`, `FNumber`, `ExposureTime`, `ISO`, `FocalLength`, `FocalLength35mm`, `WhiteBalance`, `Flash`, `DateTimeOriginal`, `ExposureBias`, and `GPS` metadata alongside `!Cam` preset/ISP/HL-Safe notes.
+  - **Skin-Tone Protection & Gamut-Safe 3D LUTs**: Smooth elliptical HSL skin mask (`skinProtection`) moderates aggressive HSL and saturation shifts on human skin while keeping skies and backgrounds fully graded; `MultiPhotoTasteExtractor` estimates upper-tail highlight roll-off/bloom; `BeforeAfterLutCalibrator` anchors sparse neutral corners and enforces neutral-axis monotonicity.
 - **8 Curated Factory Presets**
   - `SUPER`, `GOLD 200`, `PORTRA 400`, `800T HALO`, `CHROME`, `TRI-X NOIR`, `MATTE 90S`, and `SLIDE 64`.
-- **Dual-Mode Taste Matcher**
+- **Dual-Mode Taste Matcher & Preset Lab**
   - **Multi-Photo Taste Profile (1–5 edited photos)** via Android Photo Picker (`PickMultipleVisualMedia`).
   - **Before / After Exact 3D LUT Calibration** reporting **PSNR (dB)**, **Mean OKLab ΔE**, **Gamut Coverage (%)**, and scene alignment warnings.
-- **Full Preset Lab**
-  - Press-and-hold live original comparison preview, 5 tuning tabs (`TONE`, `COLOR`, `HSL` 8-band selector, `OPTICS`, `BURN-IN`), duplicate/delete custom presets, and **Adobe `.cube` LUT import/export**.
+  - **Full Preset Lab** with press-and-hold original compare, 5 tabs (`TONE` incl. `HL ROLL-OFF`, `COLOR` incl. `SKIN PROTECT`, `HSL` 8-band selector, `OPTICS` incl. `OPTICAL BLOOM`, `BURN-IN`), duplicate/delete, and **Adobe `.cube` import/export**.
 - **Film Roll**
   - Contact-sheet grid reading directly from `DCIM/NotBoringCam` with preset badges, full-screen viewer, native Share sheet, and delete confirmation.
 
@@ -32,12 +42,13 @@ app/src/main/java/com/notboringcam/app/
 ├── model/       PresetModels.kt, BuiltInPresets.kt
 ├── color/       RgbImage.kt, ColorSpaces.kt, ToneCurveEvaluator.kt,
 │                Lut3D.kt, Lut3DGenerator.kt, MultiPhotoTasteExtractor.kt,
-│                BeforeAfterLutCalibrator.kt, CpuBurnInProcessor.kt
+│                BeforeAfterLutCalibrator.kt, LinearLightPreprocessor.kt,
+│                LightMeterAnalyzer.kt, CpuBurnInProcessor.kt
 ├── gl/          ShaderSources.kt, CameraGlRenderer.kt, ImageBurnInProcessor.kt
 ├── imaging/     BitmapImageAdapter.kt
 ├── data/        PresetJsonCodec.kt, PresetRepository.kt, MediaStoreRepository.kt
 ├── audio/       TactileSoundSynthesizer.kt, TactileFeedbackEngine.kt
-├── camera/      CameraController.kt
+├── camera/      CameraController.kt, Camera2RawCaptureHelper.kt
 ├── ui/          CameraViewModel.kt, theme/Theme.kt,
 │                components/HardwareControls.kt, components/ViewfinderOverlay.kt,
 │                screens/CameraScreen.kt, TasteMatcherScreen.kt,
@@ -45,29 +56,41 @@ app/src/main/java/com/notboringcam/app/
 └── MainActivity.kt
 ```
 
-Notice how `model`, `color`, `data`, and `audio/TactileSoundSynthesizer.kt` are pure Kotlin with zero Android framework dependencies, guaranteeing fast deterministic JVM unit tests and clean separation between color science and UI.
+`model`, `color`, `data`, and `audio/TactileSoundSynthesizer.kt` are pure Kotlin with zero Android framework dependencies, enabling fast deterministic JVM unit tests.
+
+See [TICKETS.md](TICKETS.md) for the complete optical engineering audit and implementation backlog (`OPT-001` through `OPT-008`, all `DONE`).
 
 ---
 
-## Building & Installing on Android
+## CI/CD & Downloading APKs
+
+Every push and pull request runs **GitHub Actions — Android CI** ([`.github/workflows/android-ci.yml`](.github/workflows/android-ci.yml)):
+1. Runs JVM unit tests (`./gradlew testDebugUnitTest`).
+2. Runs Android Lint (`./gradlew lintDebug`).
+3. Builds Debug & Release APKs (`./gradlew assembleDebug assembleRelease`).
+4. Uploads downloadable artifacts for 30 days:
+   - `NotBoringCamera-debug-apk`
+   - `NotBoringCamera-release-apk`
+   - `unit-test-results`
+   - `android-lint-report`
+
+To download an APK: open the **Actions** tab on GitHub, select the latest green **Android CI** run, and download `NotBoringCamera-debug-apk`.
+
+Tagging a commit `v*` (e.g. `git tag v1.1.0 && git push origin v1.1.0`) triggers [`.github/workflows/android-release.yml`](.github/workflows/android-release.yml) to publish a GitHub Release with APK assets attached. To sign release builds automatically, add repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD`.
+
+---
+
+## Building Locally
 
 Requirements:
 - Android Studio **Koala / Ladybug+** (or JDK 17 + Android SDK Platform 35)
-- Physical Android device running **Android 8.0+ (API 26+)** with OpenGL ES 3.0 support (recommended for CameraX live preview)
+- Physical Android device running **Android 8.0+ (API 26+)** with OpenGL ES 3.0 support
 
-### Build Debug APK
-```bash
-cd NotBoringCamera
-./gradlew assembleDebug
-```
-Install onto a connected device via ADB:
-```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
-
-### Run JVM Unit Tests
 ```bash
 ./gradlew testDebugUnitTest
+./gradlew lintDebug
+./gradlew assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 ### Stack & Versions
