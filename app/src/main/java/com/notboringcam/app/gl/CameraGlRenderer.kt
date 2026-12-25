@@ -25,7 +25,9 @@ class CameraGlRenderer(
 ) : GLSurfaceView.Renderer {
 
     @Volatile var activeGrade: ColorGradeParams = ColorGradeParams()
-    @Volatile var liveEvBias: Float = 0f
+    /** Applied ONLY when the camera sensor lacks hardware exposure compensation (prevents double EV). */
+    @Volatile var digitalEvFallback: Float = 0f
+    @Volatile var highlightProtect: Boolean = false
     @Volatile var splitCompareEnabled: Boolean = false
     @Volatile var splitComparePosition: Float = 0.5f
     @Volatile var isFrontCamera: Boolean = false
@@ -155,7 +157,7 @@ class CameraGlRenderer(
         GLES30.glBindTexture(GLES30.GL_TEXTURE_3D, lutTextureId)
 
         val effectiveGrade = activeGrade.copy(
-            exposureEv = (activeGrade.exposureEv + liveEvBias).coerceIn(-2f, 2f)
+            exposureEv = (activeGrade.exposureEv + digitalEvFallback).coerceIn(-2f, 2f)
         )
         // Slowly drift film grain seed for organic cinema viewfinder shimmer
         val grainSeed = ((frameCounter++ / 2L) % 97L).toFloat() * 1.13f
@@ -170,7 +172,8 @@ class CameraGlRenderer(
             outHeight = viewHeight,
             grainSeed = grainSeed,
             splitEnabled = splitCompareEnabled,
-            splitPosition = splitComparePosition
+            splitPosition = splitComparePosition,
+            highlightProtect = highlightProtect
         )
 
         quadVertices.position(0)

@@ -64,6 +64,8 @@ data class CameraUiState(
     // Live camera state
     val dialMode: DialMode = DialMode.PRESET,
     val evBias: Float = 0f,
+    val supportsHardwareEv: Boolean = true,
+    val highlightProtectEnabled: Boolean = false,
     val zoomRatio: Float = 1.0f,
     val minZoom: Float = 1.0f,
     val maxZoom: Float = 5.0f,
@@ -275,12 +277,17 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(zoomRatio = zoom.coerceIn(st.minZoom, st.maxZoom)) }
     }
 
-    fun updateCameraCapabilities(minZoom: Float, maxZoom: Float, hasFlash: Boolean) {
+    fun toggleHighlightProtect() {
+        _uiState.update { it.copy(highlightProtectEnabled = !it.highlightProtectEnabled) }
+    }
+
+    fun updateCameraCapabilities(minZoom: Float, maxZoom: Float, hasFlash: Boolean, supportsHardwareEv: Boolean) {
         _uiState.update {
             it.copy(
                 minZoom = minZoom,
                 maxZoom = maxZoom.coerceAtLeast(minZoom),
                 hasFlash = hasFlash,
+                supportsHardwareEv = supportsHardwareEv,
                 zoomRatio = it.zoomRatio.coerceIn(minZoom, maxZoom.coerceAtLeast(minZoom))
             )
         }
@@ -314,7 +321,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         val state = _uiState.value
         val preset = state.activePreset
         val lut = state.activeLut
-        val evBias = state.evBias
+        val digitalEvFallback = if (state.supportsHardwareEv) 0f else state.evBias
+        val highlightProtect = state.highlightProtectEnabled
 
         viewModelScope.launch {
             _uiState.update { it.copy(shutterPulse = true, isBurningCapture = true) }
@@ -328,7 +336,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                         sourceBitmap = upright,
                         preset = preset,
                         lut3D = lut,
-                        evBias = evBias
+                        digitalEvFallback = digitalEvFallback,
+                        highlightProtect = highlightProtect
                     )
                     if (burned !== upright) upright.recycle()
 

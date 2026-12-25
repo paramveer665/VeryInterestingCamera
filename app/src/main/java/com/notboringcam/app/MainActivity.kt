@@ -93,8 +93,8 @@ class MainActivity : ComponentActivity() {
         cameraController = CameraController(
             context = this,
             glRenderer = glRenderer,
-            onCapabilitiesChanged = { minZ, maxZ, hasFlash ->
-                viewModel.updateCameraCapabilities(minZ, maxZ, hasFlash)
+            onCapabilitiesChanged = { minZ, maxZ, hasFlash, supportsHardwareEv ->
+                viewModel.updateCameraCapabilities(minZ, maxZ, hasFlash, supportsHardwareEv)
             },
             onError = { msg -> viewModel.showStatus(msg) }
         )
@@ -127,8 +127,9 @@ class MainActivity : ComponentActivity() {
                     feedbackEngine.soundEnabled = state.soundEnabled
                 }
 
-                LaunchedEffect(state.evBias) {
-                    cameraController.setExposureEv(state.evBias)
+                LaunchedEffect(state.evBias, state.highlightProtectEnabled) {
+                    val opticalEv = state.evBias - if (state.highlightProtectEnabled) 0.5f else 0f
+                    cameraController.setExposureEv(opticalEv)
                 }
 
                 LaunchedEffect(state.zoomRatio) {
@@ -199,6 +200,10 @@ class MainActivity : ComponentActivity() {
                                     onToggleSound = {
                                         viewModel.toggleSound()
                                         feedbackEngine.playToggleClack()
+                                    },
+                                    onToggleHighlightProtect = {
+                                        feedbackEngine.playToggleClack()
+                                        viewModel.toggleHighlightProtect()
                                     },
                                     onSwitchCamera = {
                                         feedbackEngine.playToggleClack()

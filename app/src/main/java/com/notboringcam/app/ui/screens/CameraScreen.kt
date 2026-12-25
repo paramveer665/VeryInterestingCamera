@@ -87,6 +87,7 @@ fun CameraScreen(
     onToggleSplit: () -> Unit,
     onSplitPositionChange: (Float) -> Unit,
     onToggleSound: () -> Unit,
+    onToggleHighlightProtect: () -> Unit,
     onSwitchCamera: () -> Unit,
     onSelectDialMode: (DialMode) -> Unit,
     onDialStep: (Int) -> Unit,
@@ -104,17 +105,20 @@ fun CameraScreen(
         }
     }
 
-    // Keep live GL renderer synchronized with Compose state
+    // Keep live GL renderer synchronized with Compose state (avoid doubling hardware EV)
     LaunchedEffect(
         state.activePreset,
         state.activeLut,
         state.evBias,
+        state.supportsHardwareEv,
+        state.highlightProtectEnabled,
         state.splitCompareEnabled,
         state.splitComparePosition,
         state.isFrontCamera
     ) {
         glRenderer.activeGrade = state.activePreset.grade
-        glRenderer.liveEvBias = state.evBias
+        glRenderer.digitalEvFallback = if (state.supportsHardwareEv) 0f else state.evBias
+        glRenderer.highlightProtect = state.highlightProtectEnabled
         glRenderer.updateLut(state.activeLut)
         glRenderer.splitCompareEnabled = state.splitCompareEnabled
         glRenderer.splitComparePosition = state.splitComparePosition
@@ -201,6 +205,32 @@ fun CameraScreen(
                 ledColor = NbColors.SkyLut,
                 compact = true,
                 onClick = onSwitchCamera
+            )
+        }
+
+        // 1b. Optics & Light Metering Rail
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(NbColors.DeckAnodized)
+                .border(1.dp, NbColors.BevelHighlight.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PhysicalToggleButton(
+                label = "HL SAFE",
+                active = state.highlightProtectEnabled,
+                ledColor = NbColors.AmberLed,
+                compact = true,
+                onClick = onToggleHighlightProtect
+            )
+            Text(
+                text = if (state.highlightProtectEnabled) "ETTR -0.5 EV · SHADOW LIFT" else if (state.supportsHardwareEv) "SENSOR EV" else "SHADER EV",
+                fontFamily = FontFamily.Monospace,
+                fontSize = 8.5.sp,
+                color = NbColors.AluminumMuted
             )
         }
 

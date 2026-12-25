@@ -18,19 +18,31 @@ object Lut3DGenerator {
         gIn: Float,
         bIn: Float,
         grade: ColorGradeParams,
-        outRgb: FloatArray
+        outRgb: FloatArray,
+        highlightProtect: Boolean = false
     ) {
         val g = grade.normalized()
         var r = rIn.coerceIn(0f, 1f)
         var gr = gIn.coerceIn(0f, 1f)
         var b = bIn.coerceIn(0f, 1f)
 
-        // 1. Exposure (in linear light for natural highlight rolloff)
-        if (g.exposureEv != 0f) {
+        // 1. Exposure + optional HL-Safe (ETTR) linear shadow/midtone recovery
+        if (g.exposureEv != 0f || highlightProtect) {
             val evMult = 2f.pow(g.exposureEv)
-            r = ColorSpaces.linearToSrgb((ColorSpaces.srgbToLinear(r) * evMult).coerceIn(0f, 1f))
-            gr = ColorSpaces.linearToSrgb((ColorSpaces.srgbToLinear(gr) * evMult).coerceIn(0f, 1f))
-            b = ColorSpaces.linearToSrgb((ColorSpaces.srgbToLinear(b) * evMult).coerceIn(0f, 1f))
+            var lr = ColorSpaces.srgbToLinear(r) * evMult
+            var lg = ColorSpaces.srgbToLinear(gr) * evMult
+            var lb = ColorSpaces.srgbToLinear(b) * evMult
+            if (highlightProtect) {
+                val lumaLin = ColorSpaces.luma709(lr, lg, lb)
+                val liftMask = 1f - ColorSpaces.smoothstep(0.18f, 0.72f, lumaLin)
+                val liftGain = ColorSpaces.lerp(1f, 1.28f, liftMask)
+                lr *= liftGain
+                lg *= liftGain
+                lb *= liftGain
+            }
+            r = ColorSpaces.linearToSrgb(lr.coerceIn(0f, 1f))
+            gr = ColorSpaces.linearToSrgb(lg.coerceIn(0f, 1f))
+            b = ColorSpaces.linearToSrgb(lb.coerceIn(0f, 1f))
         }
 
         // 2. White balance (Temperature + Tint)

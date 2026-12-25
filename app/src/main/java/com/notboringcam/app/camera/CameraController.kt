@@ -28,7 +28,7 @@ import kotlin.math.roundToInt
 class CameraController(
     private val context: Context,
     private val glRenderer: CameraGlRenderer,
-    private val onCapabilitiesChanged: (minZoom: Float, maxZoom: Float, hasFlash: Boolean) -> Unit,
+    private val onCapabilitiesChanged: (minZoom: Float, maxZoom: Float, hasFlash: Boolean, supportsHardwareEv: Boolean) -> Unit,
     private val onError: (String) -> Unit
 ) {
     private val captureExecutor: ExecutorService = Executors.newSingleThreadExecutor()
@@ -102,7 +102,8 @@ class CameraController(
                 val zoomState = camera.cameraInfo.zoomState.value
                 val minZ = zoomState?.minZoomRatio ?: 1.0f
                 val maxZ = zoomState?.maxZoomRatio ?: 5.0f
-                onCapabilitiesChanged(minZ, maxZ, camera.cameraInfo.hasFlashUnit())
+                val supportsEv = camera.cameraInfo.exposureState.isExposureCompensationSupported
+                onCapabilitiesChanged(minZ, maxZ, camera.cameraInfo.hasFlashUnit(), supportsEv)
             } catch (t: Throwable) {
                 onError("Camera bind failed: ${t.message ?: "unknown error"}")
             }

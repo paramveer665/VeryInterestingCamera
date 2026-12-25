@@ -4,7 +4,7 @@ Audit performed from a light, rays, optics, and mobile photography perspective. 
 
 | Ticket | Priority | Area | Title | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **OPT-001** | P0 | Exposure / Metering | Decouple optical sensor EV from shader EV + Highlight-Safe (ETTR) metering | OPEN |
+| **OPT-001** | P0 | Exposure / Metering | Decouple optical sensor EV from shader EV + Highlight-Safe (ETTR) metering | DONE |
 | **OPT-002** | P0 | Color / Light Science | Linear-light white balance & chromaticity-preserving filmic highlight roll-off | OPEN |
 | **OPT-003** | P1 | Rays / Optics | 12-tap dual-ring linear optical PSF halation + Pro-Mist optical bloom | OPEN |
 | **OPT-004** | P0 | RAW / ISP Pre-Processing | Clean Camera2 ISP pre-processing, AE/AWB lock, real RAW (`.dng`), clean master & linear preprocessor | OPEN |

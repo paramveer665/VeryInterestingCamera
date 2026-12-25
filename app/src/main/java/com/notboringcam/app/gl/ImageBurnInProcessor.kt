@@ -31,15 +31,23 @@ object ImageBurnInProcessor {
         sourceBitmap: Bitmap,
         preset: CameraPreset,
         lut3D: Lut3D?,
-        evBias: Float = 0f,
+        digitalEvFallback: Float = 0f,
+        highlightProtect: Boolean = false,
         timestampMs: Long = System.currentTimeMillis()
     ): Bitmap {
         val effectiveGrade = preset.grade.copy(
-            exposureEv = (preset.grade.exposureEv + evBias).coerceIn(-2f, 2f)
+            exposureEv = (preset.grade.exposureEv + digitalEvFallback).coerceIn(-2f, 2f)
         ).normalized()
 
         val graded = try {
-            burnInOpenGlEs3(sourceBitmap, effectiveGrade, lut3D, preset.cameraSettings.aspectRatio.targetAspectFor(sourceBitmap.width, sourceBitmap.height), (timestampMs % 997L).toFloat() * 0.71f)
+            burnInOpenGlEs3(
+                source = sourceBitmap,
+                grade = effectiveGrade,
+                lut3D = lut3D,
+                targetAspect = preset.cameraSettings.aspectRatio.targetAspectFor(sourceBitmap.width, sourceBitmap.height),
+                grainSeed = (timestampMs % 997L).toFloat() * 0.71f,
+                highlightProtect = highlightProtect
+            )
         } catch (_: Throwable) {
             // Safe fallback so shutter capture never fails on eccentric emulator/vendor drivers
             val rgb = BitmapImageAdapter.bitmapToRgbImage(sourceBitmap, maxDim = 2048)
@@ -48,7 +56,8 @@ object ImageBurnInProcessor {
                 grade = effectiveGrade,
                 lut3D = lut3D,
                 aspectRatio = preset.cameraSettings.aspectRatio,
-                grainSeed = (timestampMs % 997L).toFloat() * 0.71f
+                grainSeed = (timestampMs % 997L).toFloat() * 0.71f,
+                highlightProtect = highlightProtect
             )
             BitmapImageAdapter.rgbImageToBitmap(cpuOut)
         }
@@ -67,7 +76,8 @@ object ImageBurnInProcessor {
         grade: com.notboringcam.app.model.ColorGradeParams,
         lut3D: Lut3D?,
         targetAspect: Float,
-        grainSeed: Float
+        grainSeed: Float,
+        highlightProtect: Boolean
     ): Bitmap {
         val srcW = source.width
         val srcH = source.height
@@ -260,7 +270,8 @@ object ImageBurnInProcessor {
                 outHeight = outH,
                 grainSeed = grainSeed,
                 splitEnabled = false,
-                splitPosition = 0.5f
+                splitPosition = 0.5f,
+                highlightProtect = highlightProtect
             )
 
             val quadBuf = ByteBuffer.allocateDirect(STILL_QUAD.size * 4)

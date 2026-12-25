@@ -21,7 +21,8 @@ object CpuBurnInProcessor {
         grade: ColorGradeParams,
         lut3D: Lut3D? = null,
         aspectRatio: AspectRatioMode? = null,
-        grainSeed: Float = 17.3f
+        grainSeed: Float = 17.3f,
+        highlightProtect: Boolean = false
     ): RgbImage {
         val cropped = if (aspectRatio != null) {
             source.centerCropToAspect(aspectRatio.targetAspectFor(source.width, source.height))
@@ -53,7 +54,7 @@ object CpuBurnInProcessor {
                 var b = cropped.rgb[ptr + 2]
 
                 // Apply parametric grade first (or lightly alongside LUT when user tunes knobs)
-                Lut3DGenerator.applyColorGradePixel(r, gr, b, g, tmp)
+                Lut3DGenerator.applyColorGradePixel(r, gr, b, g, tmp, highlightProtect = highlightProtect)
                 r = tmp[0]
                 gr = tmp[1]
                 b = tmp[2]

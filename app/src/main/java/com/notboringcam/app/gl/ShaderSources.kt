@@ -21,6 +21,7 @@ uniform float uLutStrength;
 uniform int uLutEnabled;
 
 uniform float uExposureEv;
+uniform int uHighlightProtect;
 uniform float uContrast;
 uniform float uHighlights;
 uniform float uShadows;
@@ -235,10 +236,16 @@ vec3 applyFullGrade(vec3 srcColor, vec3 localBlurAvg, vec3 halationBright, vec2 
         c = clamp(c + detail * uClarity * 0.55 * max(midMask, 0.15), 0.0, 1.0);
     }
 
-    // 1. Exposure in linear space
-    if (abs(uExposureEv) > 0.001) {
-        float evMult = pow(2.0, uExposureEv);
-        c = linearToSrgb(clamp(srgbToLinear(c) * evMult, 0.0, 1.0));
+    // 1. Exposure + optional HL-Safe (ETTR) linear shadow/midtone recovery
+    if (abs(uExposureEv) > 0.001 || uHighlightProtect != 0) {
+        vec3 lin = srgbToLinear(c) * pow(2.0, uExposureEv);
+        if (uHighlightProtect != 0) {
+            float lumaLin = luma709(lin);
+            float liftMask = 1.0 - smoothstep(0.18, 0.72, lumaLin);
+            float liftGain = mix(1.0, 1.28, liftMask);
+            lin *= liftGain;
+        }
+        c = linearToSrgb(clamp(lin, 0.0, 1.0));
     }
 
     // 2. White balance
@@ -491,6 +498,7 @@ class GradeUniformBinder(private val program: Int) {
     private val uLutEnabled = GLES30.glGetUniformLocation(program, "uLutEnabled")
 
     private val uExposureEv = GLES30.glGetUniformLocation(program, "uExposureEv")
+    private val uHighlightProtect = GLES30.glGetUniformLocation(program, "uHighlightProtect")
     private val uContrast = GLES30.glGetUniformLocation(program, "uContrast")
     private val uHighlights = GLES30.glGetUniformLocation(program, "uHighlights")
     private val uShadows = GLES30.glGetUniformLocation(program, "uShadows")
@@ -537,7 +545,8 @@ class GradeUniformBinder(private val program: Int) {
         outHeight: Int,
         grainSeed: Float,
         splitEnabled: Boolean,
-        splitPosition: Float
+        splitPosition: Float,
+        highlightProtect: Boolean = false
     ) {
         val g = gradeIn.normalized()
 
@@ -547,6 +556,7 @@ class GradeUniformBinder(private val program: Int) {
         GLES30.glUniform1i(uLutEnabled, if (lutEnabled && g.lutStrength > 0.001f) 1 else 0)
 
         GLES30.glUniform1f(uExposureEv, g.exposureEv)
+        GLES30.glUniform1i(uHighlightProtect, if (highlightProtect) 1 else 0)
         GLES30.glUniform1f(uContrast, g.contrast)
         GLES30.glUniform1f(uHighlights, g.highlights)
         GLES30.glUniform1f(uShadows, g.shadows)
