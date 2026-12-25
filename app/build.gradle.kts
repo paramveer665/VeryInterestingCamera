@@ -58,6 +58,8 @@ android {
         abortOnError = true
         warningsAsErrors = false
         checkReleaseBuilds = false
+        textReport = true
+        textOutput = layout.buildDirectory.file("reports/lint-results-debug.txt").get().asFile
         disable += setOf("GradleDependency", "AndroidGradlePluginVersion")
     }
 

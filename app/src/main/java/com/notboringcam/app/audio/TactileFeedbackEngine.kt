@@ -35,24 +35,26 @@ class TactileFeedbackEngine(context: Context) {
     private val toggleTrack = createStaticTrack(TactileSoundSynthesizer.generateToggleClackPcm())
     private val presetTrack = createStaticTrack(TactileSoundSynthesizer.generatePresetSnapPcm())
 
+    private enum class HapticStyle { TICK, CLICK, HEAVY_CLICK }
+
     fun playDialTick() {
         replay(dialTrack)
-        vibrate(effectPredefined = VibrationEffect.EFFECT_TICK, fallbackMs = 8L, fallbackAmp = 90)
+        vibrate(style = HapticStyle.TICK, fallbackMs = 8L, fallbackAmp = 90)
     }
 
     fun playShutterClick() {
         replay(shutterTrack)
-        vibrate(effectPredefined = VibrationEffect.EFFECT_HEAVY_CLICK, fallbackMs = 26L, fallbackAmp = 210)
+        vibrate(style = HapticStyle.HEAVY_CLICK, fallbackMs = 26L, fallbackAmp = 210)
     }
 
     fun playToggleClack() {
         replay(toggleTrack)
-        vibrate(effectPredefined = VibrationEffect.EFFECT_CLICK, fallbackMs = 12L, fallbackAmp = 140)
+        vibrate(style = HapticStyle.CLICK, fallbackMs = 12L, fallbackAmp = 140)
     }
 
     fun playPresetSnap() {
         replay(presetTrack)
-        vibrate(effectPredefined = VibrationEffect.EFFECT_CLICK, fallbackMs = 16L, fallbackAmp = 160)
+        vibrate(style = HapticStyle.CLICK, fallbackMs = 16L, fallbackAmp = 160)
     }
 
     fun release() {
@@ -76,13 +78,18 @@ class TactileFeedbackEngine(context: Context) {
         }
     }
 
-    private fun vibrate(effectPredefined: Int, fallbackMs: Long, fallbackAmp: Int) {
+    private fun vibrate(style: HapticStyle, fallbackMs: Long, fallbackAmp: Int) {
         if (!hapticsEnabled) return
         val vib = vibrator ?: return
         if (!vib.hasVibrator()) return
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                vib.vibrate(VibrationEffect.createPredefined(effectPredefined))
+                val predefined = when (style) {
+                    HapticStyle.TICK -> VibrationEffect.EFFECT_TICK
+                    HapticStyle.CLICK -> VibrationEffect.EFFECT_CLICK
+                    HapticStyle.HEAVY_CLICK -> VibrationEffect.EFFECT_HEAVY_CLICK
+                }
+                vib.vibrate(VibrationEffect.createPredefined(predefined))
             } else {
                 vib.vibrate(VibrationEffect.createOneShot(fallbackMs, fallbackAmp))
             }
