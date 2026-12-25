@@ -1,0 +1,461 @@
+package com.notboringcam.app
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.opengl.GLSurfaceView
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.notboringcam.app.audio.TactileFeedbackEngine
+import com.notboringcam.app.camera.CameraController
+import com.notboringcam.app.gl.CameraGlRenderer
+import com.notboringcam.app.ui.AppScreen
+import com.notboringcam.app.ui.CameraViewModel
+import com.notboringcam.app.ui.screens.CameraScreen
+import com.notboringcam.app.ui.screens.FilmRollScreen
+import com.notboringcam.app.ui.screens.PresetLabScreen
+import com.notboringcam.app.ui.screens.TasteMatcherScreen
+import com.notboringcam.app.ui.theme.NbColors
+import com.notboringcam.app.ui.theme.NotBoringCameraTheme
+import kotlinx.coroutines.delay
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: CameraViewModel by viewModels()
+    private lateinit var feedbackEngine: TactileFeedbackEngine
+    private lateinit var glRenderer: CameraGlRenderer
+    private lateinit var cameraController: CameraController
+    private var glView: GLSurfaceView? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        feedbackEngine = TactileFeedbackEngine(this)
+
+        glRenderer = CameraGlRenderer(
+            onSurfaceTextureReady = { st ->
+                runOnUiThread {
+                    cameraController.onSurfaceTextureAvailable(this, st)
+                }
+            },
+            onFrameAvailableCallback = {
+                glView?.requestRender()
+            }
+        )
+
+        cameraController = CameraController(
+            context = this,
+            glRenderer = glRenderer,
+            onCapabilitiesChanged = { minZ, maxZ, hasFlash ->
+                viewModel.updateCameraCapabilities(minZ, maxZ, hasFlash)
+            },
+            onError = { msg -> viewModel.showStatus(msg) }
+        )
+
+        setContent {
+            NotBoringCameraTheme {
+                val state by viewModel.uiState.collectAsState()
+                val context = LocalContext.current
+
+                var hasCameraPermission by remember {
+                    mutableStateOf(
+                        ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                            PackageManager.PERMISSION_GRANTED
+                    )
+                }
+                val permLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) { granted ->
+                    hasCameraPermission = granted
+                    if (granted) cameraController.rebindIfReady(this@MainActivity)
+                }
+
+                LaunchedEffect(Unit) {
+                    if (!hasCameraPermission) {
+                        permLauncher.launch(Manifest.permission.CAMERA)
+                    }
+                }
+
+                LaunchedEffect(state.soundEnabled) {
+                    feedbackEngine.soundEnabled = state.soundEnabled
+                }
+
+                LaunchedEffect(state.evBias) {
+                    cameraController.setExposureEv(state.evBias)
+                }
+
+                LaunchedEffect(state.zoomRatio) {
+                    cameraController.setZoomRatio(state.zoomRatio)
+                }
+
+                LaunchedEffect(state.flashMode) {
+                    cameraController.setFlashMode(state.flashMode)
+                }
+
+                // Auto-dismiss hardware status toast
+                LaunchedEffect(state.statusMessage) {
+                    if (state.statusMessage != null) {
+                        delay(2600L)
+                        viewModel.clearStatusMessage()
+                    }
+                }
+
+                Box(modifier = Modifier.fillMaxSize().background(NbColors.ChassisGraphite)) {
+                    if (!hasCameraPermission) {
+                        PermissionHardwareCard(
+                            onGrantClick = { permLauncher.launch(Manifest.permission.CAMERA) },
+                            onOpenTasteMatch = { viewModel.navigate(AppScreen.TASTE_MATCH) }
+                        )
+                    }
+
+                    when (state.currentScreen) {
+                        AppScreen.CAMERA -> {
+                            if (hasCameraPermission) {
+                                CameraScreen(
+                                    state = state,
+                                    glRenderer = glRenderer,
+                                    onCreateGlView = {
+                                        GLSurfaceView(context).apply {
+                                            setEGLContextClientVersion(3)
+                                            preserveEGLContextOnPause = true
+                                            setRenderer(glRenderer)
+                                            renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+                                            glView = this
+                                        }
+                                    },
+                                    onFocusTap = { nx, ny ->
+                                        feedbackEngine.playDialTick()
+                                        cameraController.focusAtPoint(nx, ny)
+                                    },
+                                    onZoomChange = { z -> viewModel.setZoomRatio(z) },
+                                    onCycleFlash = {
+                                        feedbackEngine.playToggleClack()
+                                        viewModel.cycleFlashMode()
+                                    },
+                                    onCycleGrid = {
+                                        feedbackEngine.playToggleClack()
+                                        viewModel.cycleGridMode()
+                                    },
+                                    onCycleTimer = {
+                                        feedbackEngine.playToggleClack()
+                                        viewModel.cycleTimer()
+                                    },
+                                    onCycleAspect = {
+                                        feedbackEngine.playPresetSnap()
+                                        viewModel.cycleAspectRatio()
+                                    },
+                                    onToggleSplit = {
+                                        feedbackEngine.playToggleClack()
+                                        viewModel.toggleSplitCompare()
+                                    },
+                                    onSplitPositionChange = { pos -> viewModel.setSplitPosition(pos) },
+                                    onToggleSound = {
+                                        viewModel.toggleSound()
+                                        feedbackEngine.playToggleClack()
+                                    },
+                                    onSwitchCamera = {
+                                        feedbackEngine.playToggleClack()
+                                        cameraController.switchCamera()
+                                        viewModel.setFrontCameraFlag(cameraController.isFrontCamera)
+                                    },
+                                    onSelectDialMode = { mode ->
+                                        feedbackEngine.playToggleClack()
+                                        viewModel.setDialMode(mode)
+                                    },
+                                    onDialStep = { delta ->
+                                        if (state.dialMode.name == "PRESET") {
+                                            feedbackEngine.playPresetSnap()
+                                        } else {
+                                            feedbackEngine.playDialTick()
+                                        }
+                                        viewModel.handleDialStep(delta)
+                                    },
+                                    onShutterClick = {
+                                        feedbackEngine.playToggleClack()
+                                        viewModel.triggerShutterWithTimer {
+                                            feedbackEngine.playShutterClick()
+                                            cameraController.captureStillJpeg(
+                                                onCaptured = { bytes, rot, mirror ->
+                                                    viewModel.processAndSaveCapture(bytes, rot, mirror)
+                                                },
+                                                onCaptureError = { err ->
+                                                    viewModel.showStatus("Capture failed: ${err.message}")
+                                                }
+                                            )
+                                        }
+                                    },
+                                    onOpenTasteMatch = {
+                                        feedbackEngine.playToggleClack()
+                                        viewModel.navigate(AppScreen.TASTE_MATCH)
+                                    },
+                                    onOpenPresetLab = {
+                                        feedbackEngine.playToggleClack()
+                                        viewModel.navigate(AppScreen.PRESET_LAB)
+                                    },
+                                    onOpenFilmRoll = {
+                                        feedbackEngine.playToggleClack()
+                                        viewModel.navigate(AppScreen.FILM_ROLL)
+                                    }
+                                )
+                            }
+                        }
+
+                        AppScreen.TASTE_MATCH -> {
+                            TasteMatcherScreen(
+                                state = state,
+                                onBack = {
+                                    feedbackEngine.playToggleClack()
+                                    viewModel.navigate(AppScreen.CAMERA)
+                                },
+                                onModeChange = {
+                                    feedbackEngine.playToggleClack()
+                                    viewModel.setTasteMode(it)
+                                },
+                                onTastePhotosPicked = viewModel::onTastePhotosPicked,
+                                onClearTastePhotos = viewModel::clearTastePhotos,
+                                onTasteNameChange = viewModel::setTastePresetName,
+                                onAnalyzeTaste = {
+                                    feedbackEngine.playPresetSnap()
+                                    viewModel.analyzeTasteProfile()
+                                },
+                                onSaveTastePreset = {
+                                    feedbackEngine.playPresetSnap()
+                                    viewModel.saveAndActivateTastePreset()
+                                },
+                                onBeforePicked = viewModel::onBeforePhotoPicked,
+                                onAfterPicked = viewModel::onAfterPhotoPicked,
+                                onLutNameChange = viewModel::setLutPresetName,
+                                onCalibrateLut = {
+                                    feedbackEngine.playPresetSnap()
+                                    viewModel.calibrateBeforeAfterLut()
+                                },
+                                onSaveLutPreset = {
+                                    feedbackEngine.playPresetSnap()
+                                    viewModel.saveAndActivateCalibratedLut()
+                                }
+                            )
+                        }
+
+                        AppScreen.PRESET_LAB -> {
+                            PresetLabScreen(
+                                state = state,
+                                onBack = {
+                                    feedbackEngine.playToggleClack()
+                                    viewModel.navigate(AppScreen.CAMERA)
+                                },
+                                onSelectPreset = {
+                                    feedbackEngine.playPresetSnap()
+                                    viewModel.selectLabPreset(it)
+                                },
+                                onUpdateGrade = viewModel::updateLabGrade,
+                                onUpdateAspect = viewModel::updateLabAspect,
+                                onUpdateFrame = viewModel::updateLabFrame,
+                                onUpdateDateStamp = viewModel::updateLabDateStamp,
+                                onUpdateDefaultEv = viewModel::updateLabDefaultEv,
+                                onUpdateName = viewModel::updateLabName,
+                                onDuplicate = {
+                                    feedbackEngine.playPresetSnap()
+                                    viewModel.duplicateCurrentLabPreset()
+                                },
+                                onDelete = {
+                                    feedbackEngine.playToggleClack()
+                                    viewModel.deleteCurrentLabPreset()
+                                },
+                                onSaveAndApply = {
+                                    feedbackEngine.playPresetSnap()
+                                    viewModel.applyAndSaveLabPreset()
+                                },
+                                onPickTestPhoto = viewModel::onLabTestPhotoPicked,
+                                onExportCube = {
+                                    val (fileName, cubeText) = viewModel.exportLabPresetCubeString()
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TITLE, fileName)
+                                        putExtra(Intent.EXTRA_SUBJECT, fileName)
+                                        putExtra(Intent.EXTRA_TEXT, cubeText)
+                                    }
+                                    context.startActivity(Intent.createChooser(shareIntent, "Export $fileName"))
+                                },
+                                onImportCube = { cubeText, fileName ->
+                                    viewModel.importCubeFromText(cubeText, fileName)
+                                },
+                                onTick = { feedbackEngine.playDialTick() }
+                            )
+                        }
+
+                        AppScreen.FILM_ROLL -> {
+                            FilmRollScreen(
+                                shots = state.recentShots,
+                                onBack = {
+                                    feedbackEngine.playToggleClack()
+                                    viewModel.navigate(AppScreen.CAMERA)
+                                },
+                                onDelete = viewModel::deleteShot
+                            )
+                        }
+                    }
+
+                    // Transient hardware LED status pill
+                    AnimatedVisibility(
+                        visible = state.statusMessage != null,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 62.dp, start = 18.dp, end = 18.dp)
+                    ) {
+                        state.statusMessage?.let { msg ->
+                            Text(
+                                text = msg,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp,
+                                color = NbColors.CeramicWhite,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(NbColors.InsetWell.copy(alpha = 0.94f))
+                                    .border(1.dp, NbColors.SignalOrange, RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        glView?.onResume()
+    }
+
+    override fun onPause() {
+        glView?.onPause()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        cameraController.shutdown()
+        feedbackEngine.release()
+        super.onDestroy()
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun PermissionHardwareCard(
+    onGrantClick: () -> Unit,
+    onOpenTasteMatch: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(NbColors.ChassisGraphite)
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(NbColors.DeckAnodized)
+                .border(1.2.dp, NbColors.BevelHighlight, RoundedCornerShape(18.dp))
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .clip(CircleShape)
+                    .background(NbColors.InsetWell)
+                    .border(2.dp, NbColors.SignalOrange, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(NbColors.SignalOrange)
+                )
+            }
+            Text(
+                text = "!CAM",
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Black,
+                fontSize = 22.sp,
+                letterSpacing = 2.sp,
+                color = NbColors.CeramicWhite
+            )
+            Text(
+                text = "Grant camera access to launch the live OpenGL ES 3.0 viewfinder and burn your editing taste directly into every shot.",
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+                color = NbColors.AluminumMuted
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Button(
+                onClick = onGrantClick,
+                colors = ButtonDefaults.buttonColors(containerColor = NbColors.SignalOrange),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().height(46.dp)
+            ) {
+                Text("ENABLE CAMERA", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black, fontSize = 11.sp)
+            }
+            Button(
+                onClick = onOpenTasteMatch,
+                colors = ButtonDefaults.buttonColors(containerColor = NbColors.MachinedCap),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().height(42.dp)
+            ) {
+                Text("TRY TASTE MATCHER FIRST", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 10.sp, color = NbColors.CeramicWhite)
+            }
+        }
+    }
+}

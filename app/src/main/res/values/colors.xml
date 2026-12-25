@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="chassis_graphite">#FF141517</color>
+    <color name="deck_anodized">#FF1E2024</color>
+    <color name="machined_cap">#FF2A2D33</color>
+    <color name="bevel_highlight">#FF3C4049</color>
+    <color name="inset_well">#FF0B0C0E</color>
+    <color name="ceramic_white">#FFEDEAE2</color>
+    <color name="signal_orange">#FFFF5420</color>
+    <color name="amber_led">#FFFFB020</color>
+    <color name="ready_sage">#FF4ADE80</color>
+    <color name="aluminum_muted">#FF8E939E</color>
+</resources>

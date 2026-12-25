@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer machined lens barrel -->
+    <path
+        android:fillColor="#2A2D33"
+        android:pathData="M54,24 A30,30 0 1,0 54,84 A30,30 0 1,0 54,24 Z" />
+    <path
+        android:fillColor="#0B0C0E"
+        android:pathData="M54,28 A26,26 0 1,0 54,80 A26,26 0 1,0 54,28 Z" />
+    <!-- Subtle inner chrome ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#3C4049"
+        android:strokeWidth="1.6"
+        android:pathData="M54,32 A22,22 0 1,0 54,76 A22,22 0 1,0 54,32 Z" />
+    <!-- Optical glass reflection -->
+    <path
+        android:fillColor="#1E2024"
+        android:pathData="M54,36 A18,18 0 1,0 54,72 A18,18 0 1,0 54,36 Z" />
+    <!-- Aperture iris core -->
+    <path
+        android:fillColor="#0B0C0E"
+        android:pathData="M54,43 A11,11 0 1,0 54,65 A11,11 0 1,0 54,43 Z" />
+    <path
+        android:fillColor="#38BDF8"
+        android:fillAlpha="0.35"
+        android:pathData="M48,47 A4,4 0 1,0 48,55 A4,4 0 1,0 48,47 Z" />
+    <!-- Signal orange hardware shutter dot -->
+    <path
+        android:fillColor="#FF5420"
+        android:pathData="M79,27 A5,5 0 1,0 79,37 A5,5 0 1,0 79,27 Z" />
+</vector>
