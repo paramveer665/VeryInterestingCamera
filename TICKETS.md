@@ -1,4 +1,4 @@
-# !Cam Optical Engineering, RAW & CI/CD Ticket Backlog
+# VeryInteresting Camera Optical Engineering, RAW & CI/CD Ticket Backlog
 
 Audit performed from a light, rays, optics, and mobile photography perspective. Every ticket addresses a concrete gap affecting image fidelity, dynamic range, color accuracy, RAW capture, pre-processing cleanliness, or repeatable builds.
 
@@ -47,7 +47,7 @@ Audit performed from a light, rays, optics, and mobile photography perspective. 
 - **Solution**:
   - Add `PreProcessingMode` (`CLEAN`, `STD`, `FLAT`) applied via CameraX `Camera2Interop.Extender` (`EDGE_MODE_OFF`, `NOISE_REDUCTION_MODE_MINIMAL`, `SHADING_MODE_HIGH_QUALITY`, `COLOR_CORRECTION_ABERRATION_MODE_HIGH_QUALITY`, OIS ON).
   - Add `setAeAwbLock(locked)` via `Camera2CameraControl`.
-  - Add `Camera2RawCaptureHelper` capturing synchronized `RAW_SENSOR` + `JPEG` into Adobe `.dng` via `DngCreator`, saved alongside the burned-in JPEG (`image/x-adobe-dng`) in `DCIM/NotBoringCam`, plus optional ungraded `MASTER` JPEG save.
+  - Add `Camera2RawCaptureHelper` capturing synchronized `RAW_SENSOR` + `JPEG` into Adobe `.dng` via `DngCreator`, saved alongside the burned-in JPEG (`image/x-adobe-dng`) in `DCIM/VeryInterestingCam`, plus optional ungraded `MASTER` JPEG save.
   - Add pure-Kotlin `LinearLightPreprocessor` (16-bit raw normalization, clipped-highlight magenta reconstruction, OKLab shadow-only chroma denoising keeping luminance sharp).
 - **Acceptance Criteria**:
   - Core/helper compiles cleanly against `android-35/android.jar`.
@@ -85,7 +85,7 @@ Audit performed from a light, rays, optics, and mobile photography perspective. 
 - **Solution**:
   - Add `lint` config and optional env-var release `signingConfigs` in `app/build.gradle.kts`.
   - Add `.github/workflows/android-ci.yml` (runs `testDebugUnitTest`, `lintDebug`, `assembleDebug`, `assembleRelease`, uploads APK/test/lint artifacts) and `.github/workflows/android-release.yml` (tag-triggered release with optional `KEYSTORE_BASE64` signing + auto-generated release notes).
-  - Create GitHub repository `paramveer665/NotBoringCamera`, push `main`, create & close tracked GitHub Issues for `OPT-001..OPT-008`, and watch the live `Android CI` workflow turn green.
+  - Create GitHub repository `paramveer665/VeryInterestingCamera`, push `main`, create & close tracked GitHub Issues for `OPT-001..OPT-008`, and watch the live `Android CI` workflow turn green.
 - **Acceptance Criteria**:
   - All offline checks (`K2JVMCompiler`, JUnit 4, `aapt2`, WebGL2 shaders) pass cleanly.
   - Live GitHub Actions `Android CI` run completes with `conclusion: success` and uploads APK artifacts.

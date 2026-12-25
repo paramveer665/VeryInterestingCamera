@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.NotBoringCamera" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.VeryInterestingCamera" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/chassis_graphite</item>
         <item name="android:statusBarColor">@color/chassis_graphite</item>
         <item name="android:navigationBarColor">@color/chassis_graphite</item>

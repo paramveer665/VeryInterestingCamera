@@ -3,8 +3,13 @@ name: Android CI
 on:
   push:
     branches: ["**"]
+    paths-ignore:
+      - "assets/releases/**"
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 concurrency:
   group: android-ci-${{ github.ref }}
@@ -32,6 +37,25 @@ jobs:
       - name: Ensure gradlew is executable
         run: chmod +x gradlew
 
+      - name: Configure optional release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            KS_PATH="$RUNNER_TEMP/release.jks"
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$KS_PATH"
+            echo "KEYSTORE_FILE=$KS_PATH" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "Release signing enabled with repository keystore."
+          else
+            echo "KEYSTORE_BASE64 not set; release APK will be signed with debug keystore for direct install."
+          fi
+
       - name: Run JVM unit tests
         run: ./gradlew testDebugUnitTest --stacktrace
 
@@ -54,14 +78,14 @@ jobs:
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: NotBoringCamera-debug-apk
+          name: VeryInterestingCamera-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 30
 
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: NotBoringCamera-release-apk
+          name: VeryInterestingCamera-release-apk
           path: app/build/outputs/apk/release/*.apk
           retention-days: 30
 
@@ -80,3 +104,42 @@ jobs:
           name: android-lint-report
           path: app/build/reports/lint-results-debug.html
           retention-days: 30
+
+      - name: Archive versioned Release APK to assets/releases
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: |
+          set -e
+          VERSION=$(grep -oP 'APP_VERSION_NAME.*\?:\s*"\K[^"]+' app/build.gradle.kts || echo "1.0.0")
+          DEST="assets/releases/v${VERSION}"
+          mkdir -p "$DEST"
+          cp app/build/outputs/apk/release/app-release.apk "$DEST/VeryInterestingCamera-v${VERSION}-release.apk"
+          (cd "$DEST" && sha256sum "VeryInterestingCamera-v${VERSION}-release.apk" > SHA256SUMS.txt)
+
+          {
+            echo "# Versioned Release APKs"
+            echo ""
+            echo "Direct downloads for versioned release builds of **VeryInteresting Camera** (automatically updated by GitHub Actions CI/CD)."
+            echo ""
+            echo "| Version | APK | Size | SHA-256 (prefix) | Checksums |"
+            echo "| :--- | :--- | :--- | :--- | :--- |"
+            for apk in $(ls -1 assets/releases/v*/VeryInterestingCamera-*-release.apk 2>/dev/null | sort -Vr); do
+              dir=$(dirname "$apk")
+              ver=$(basename "$dir")
+              file=$(basename "$apk")
+              bytes=$(stat -c%s "$apk")
+              mb=$(awk "BEGIN {printf \"%.2f MB\", $bytes / 1048576}")
+              sha=$(cut -d' ' -f1 "$dir/SHA256SUMS.txt" 2>/dev/null | cut -c1-12 || echo "n/a")
+              echo "| \`${ver}\` | [${file}](${ver}/${file}) | ${mb} | \`${sha}...\` | [SHA256SUMS.txt](${ver}/SHA256SUMS.txt) |"
+            done
+          } > assets/releases/README.md
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/releases/
+          if git diff --cached --quiet; then
+            echo "No changes to assets/releases/ to commit."
+          else
+            git commit -m "chore(release): publish VeryInterestingCamera v${VERSION} release APK to assets [skip ci]"
+            git pull --rebase origin "${GITHUB_REF_NAME}"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi

@@ -4,16 +4,19 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val appVersionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0.0"
+val appVersionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 1
+
 android {
-    namespace = "com.notboringcam.app"
+    namespace = "com.veryinterestingcam.app"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.notboringcam.app"
+        applicationId = "com.veryinterestingcam.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -33,7 +36,8 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfigs.findByName("release")?.let { signingConfig = it }
+            // Uses production keystore when KEYSTORE_FILE is configured; falls back to debug signing so APKs are directly installable
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

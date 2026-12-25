@@ -1,17 +1,28 @@
-# !Cam — NotBoringCamera (Native Android)
+# VeryInteresting Camera (Native Android)
 
-[![Android CI](https://github.com/paramveer665/NotBoringCamera/actions/workflows/android-ci.yml/badge.svg)](https://github.com/paramveer665/NotBoringCamera/actions/workflows/android-ci.yml)
+[![Android CI](https://github.com/paramveer665/VeryInterestingCamera/actions/workflows/android-ci.yml/badge.svg)](https://github.com/paramveer665/VeryInterestingCamera/actions/workflows/android-ci.yml)
+[![License: MITNC](https://img.shields.io/badge/License-MITNC-orange.svg)](LICENSE)
 
 A tactile, hardware-inspired Android camera app (Kotlin, Jetpack Compose, CameraX `1.4.0`, Camera2 Interop, OpenGL ES `3.0`) built around two core ideas:
 
 1. **Match Your Editing Taste**: Pick **1–5 edited photos** from your phone gallery to extract a unified editable taste preset (tone curve, matte fade, highlight roll-off, subtle bloom, white balance, split toning, 8-band selective HSL, film grain, optical vignette, highlight halation, OKLab 5-swatch palette, consistency score, and style tags) — or pick a **Before / After pair** to calibrate an exact **17³ 3D LUT** using ridge-regularized 3×4 affine fitting, monotone per-channel residual curves, trilinear 3D lattice residual splatting, 12-iteration Jacobi Laplacian diffusion, soft corner anchoring, and neutral diagonal monotonicity enforcement.
-2. **Burn It In Straight Out of Camera**: Preview your preset or calibrated 3D LUT live in the OpenGL ES `3.0` viewfinder (with interactive drag **RAW ↔ BURN-IN** split curtain, real-time RGB/Luma histogram, scene advisories, and live-only clipping zebras), tweak dials on a tactile knurled thumbwheel with synthesized mechanical click audio & haptics, and burn the exact color grade, crop aspect ratio, optional gallery/instant/film print border, and quartz `'YY MM DD` date stamp straight into saved JPEGs in `DCIM/NotBoringCam`.
+2. **Burn It In Straight Out of Camera**: Preview your preset or calibrated 3D LUT live in the OpenGL ES `3.0` viewfinder (with interactive drag **RAW ↔ BURN-IN** split curtain, real-time RGB/Luma histogram, scene advisories, and live-only clipping zebras), tweak dials on a tactile knurled thumbwheel with synthesized mechanical click audio & haptics, and burn the exact color grade, crop aspect ratio, optional gallery/instant/film print border, and quartz `'YY MM DD` date stamp straight into saved JPEGs in `DCIM/VeryInterestingCam`.
+
+---
+
+## Download Release APKs
+
+Versioned, installable release APKs are committed directly into the repository by GitHub Actions CI/CD:
+
+- **Versioned APK Archive**: [`assets/releases/`](assets/releases/README.md) (`assets/releases/v<version>/VeryInterestingCamera-v<version>-release.apk` + `SHA256SUMS.txt`)
+- **Latest CI Artifacts**: Open the **Actions** tab, select the latest green **Android CI** run, and download `VeryInterestingCamera-debug-apk` or `VeryInterestingCamera-release-apk`.
+- **Tagged Releases**: Push a version tag (e.g. `git tag v1.1.0 && git push origin v1.1.0`) to trigger [`.github/workflows/android-release.yml`](.github/workflows/android-release.yml), which builds, archives into `assets/releases/v1.1.0/`, and attaches the APK + checksums to a GitHub Release.
 
 ---
 
 ## Features
 
-- **Tactile !Camera-Inspired Hardware UI**
+- **Tactile Hardware-Inspired UI**
   - Matte graphite chassis (`#141517`), brushed anodized deck, beveled keycaps with LED status dots, ceramic & signal-orange two-stage shutter button, and monospace LCD telemetry strip.
   - **Machined Knurled Thumbwheel** switching across `PRESET`, `EV`, `WARM`, `GRAIN`, `LUT`, and `ZOOM` with procedural 44.1 kHz mechanical click/detent sounds and `VibrationEffect` haptics.
   - **Optics, RAW & Light Metering Rail** (`HL`, `AE-L`, `CLEAN`/`STD`/`FLAT`, `RAW+J`/`MSTR`, `HIST`, `ZBR`).
@@ -19,10 +30,10 @@ A tactile, hardware-inspired Android camera app (Kotlin, Jetpack Compose, Camera
 - **Optical & Light Science Upgrades (`OPT-001` – `OPT-007`)**
   - **Decoupled Sensor EV + HL-Safe (ETTR)**: Hardware exposure compensation applies strictly at the optical sensor (never doubled in the shader); `HL` biases exposure `-0.5 EV` while lifting linear shadows/midtones and strengthening the highlight shoulder.
   - **Linear-Light White Balance & Filmic Highlight Roll-Off**: White balance and rational chromaticity-preserving highlight compression (`highlightRolloff`) run in extended unclamped linear light prior to sRGB encoding.
-  - **12-Tap Dual-Ring Optical PSF Halation & Pro-Mist Bloom**: Replaces cross-shaped gamma `max()` halation with a circular 12-tap linear scatter kernel driving filmic halation and soft diffusion bloom before final roll-off.
+  - **12-Tap Dual-Ring Optical PSF Halation & Pro-Mist Bloom**: Circular 12-tap linear scatter kernel driving filmic halation and soft diffusion bloom before final roll-off.
   - **Clean Camera2 ISP Pre-Processing & RAW `.dng`**: `CLEAN`/`FLAT` ISP modes via `Camera2Interop` (`EDGE_MODE_OFF`, `NOISE_REDUCTION_MODE_MINIMAL`, high-quality shading/CA correction, OIS ON), `AE-L`/`AWB-L` lock, synchronized `RAW_SENSOR` `.dng` + JPEG capture via `DngCreator`, optional ungraded `MASTER` JPEG save, and pure-Kotlin `LinearLightPreprocessor` (raw normalization, magenta highlight reconstruction, OKLab shadow-only chroma denoise).
   - **Real-Time Light Metering & Live Zebras**: 32-bin RGB + Luma histogram (`ImageAnalysis` `RGBA_8888`, ~6 Hz), highlight clip %, shadow crush %, DR stops, McCamy Kelvin CCT, scene advisories, and live-only diagonal highlight/shadow clipping zebras (`CAMERA_FRAGMENT_SHADER` only — never burned into saved photos).
-  - **1-LSB TPDF Anti-Banding Dither & Full Optical EXIF**: Triangular-PDF dithering prevents sky/vignette banding in 8-bit JPEG output while preserving `Make`, `Model`, `FNumber`, `ExposureTime`, `ISO`, `FocalLength`, `FocalLength35mm`, `WhiteBalance`, `Flash`, `DateTimeOriginal`, `ExposureBias`, and `GPS` metadata alongside `!Cam` preset/ISP/HL-Safe notes.
+  - **1-LSB TPDF Anti-Banding Dither & Full Optical EXIF**: Triangular-PDF dithering prevents sky/vignette banding in 8-bit JPEG output while preserving `Make`, `Model`, `FNumber`, `ExposureTime`, `ISO`, `FocalLength`, `FocalLength35mm`, `WhiteBalance`, `Flash`, `DateTimeOriginal`, `ExposureBias`, and `GPS` metadata alongside `VeryInteresting Camera` preset/ISP/HL-Safe notes.
   - **Skin-Tone Protection & Gamut-Safe 3D LUTs**: Smooth elliptical HSL skin mask (`skinProtection`) moderates aggressive HSL and saturation shifts on human skin while keeping skies and backgrounds fully graded; `MultiPhotoTasteExtractor` estimates upper-tail highlight roll-off/bloom; `BeforeAfterLutCalibrator` anchors sparse neutral corners and enforces neutral-axis monotonicity.
 - **8 Curated Factory Presets**
   - `SUPER`, `GOLD 200`, `PORTRA 400`, `800T HALO`, `CHROME`, `TRI-X NOIR`, `MATTE 90S`, and `SLIDE 64`.
@@ -31,14 +42,14 @@ A tactile, hardware-inspired Android camera app (Kotlin, Jetpack Compose, Camera
   - **Before / After Exact 3D LUT Calibration** reporting **PSNR (dB)**, **Mean OKLab ΔE**, **Gamut Coverage (%)**, and scene alignment warnings.
   - **Full Preset Lab** with press-and-hold original compare, 5 tabs (`TONE` incl. `HL ROLL-OFF`, `COLOR` incl. `SKIN PROTECT`, `HSL` 8-band selector, `OPTICS` incl. `OPTICAL BLOOM`, `BURN-IN`), duplicate/delete, and **Adobe `.cube` import/export**.
 - **Film Roll**
-  - Contact-sheet grid reading directly from `DCIM/NotBoringCam` with preset badges, full-screen viewer, native Share sheet, and delete confirmation.
+  - Contact-sheet grid reading directly from `DCIM/VeryInterestingCam` with preset badges, full-screen viewer, native Share sheet, and delete confirmation.
 
 ---
 
 ## Architecture
 
 ```text
-app/src/main/java/com/notboringcam/app/
+app/src/main/java/com/veryinterestingcam/app/
 ├── model/       PresetModels.kt, BuiltInPresets.kt
 ├── color/       RgbImage.kt, ColorSpaces.kt, ToneCurveEvaluator.kt,
 │                Lut3D.kt, Lut3DGenerator.kt, MultiPhotoTasteExtractor.kt,
@@ -62,24 +73,6 @@ See [TICKETS.md](TICKETS.md) for the complete optical engineering audit and impl
 
 ---
 
-## CI/CD & Downloading APKs
-
-Every push and pull request runs **GitHub Actions — Android CI** ([`.github/workflows/android-ci.yml`](.github/workflows/android-ci.yml)):
-1. Runs JVM unit tests (`./gradlew testDebugUnitTest`).
-2. Runs Android Lint (`./gradlew lintDebug`).
-3. Builds Debug & Release APKs (`./gradlew assembleDebug assembleRelease`).
-4. Uploads downloadable artifacts for 30 days:
-   - `NotBoringCamera-debug-apk`
-   - `NotBoringCamera-release-apk`
-   - `unit-test-results`
-   - `android-lint-report`
-
-To download an APK: open the **Actions** tab on GitHub, select the latest green **Android CI** run, and download `NotBoringCamera-debug-apk`.
-
-Tagging a commit `v*` (e.g. `git tag v1.1.0 && git push origin v1.1.0`) triggers [`.github/workflows/android-release.yml`](.github/workflows/android-release.yml) to publish a GitHub Release with APK assets attached. To sign release builds automatically, add repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD`.
-
----
-
 ## Building Locally
 
 Requirements:
@@ -93,7 +86,16 @@ Requirements:
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
+### Release Signing Secrets (Optional)
+If `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD` secrets are not set, release builds fall back to debug signing so APKs remain directly installable. Set all four secrets in **Settings → Secrets and variables → Actions** to sign with your production keystore automatically.
+
 ### Stack & Versions
 - **AGP**: `8.5.2` · **Gradle**: `8.8` · **Kotlin**: `2.0.21`
 - **Compile/Target SDK**: `35` · **Min SDK**: `26`
 - **Compose BOM**: `2024.10.01` · **Material 3** · **CameraX**: `1.4.0` · **OpenGL ES**: `3.0` (`#version 300 es`)
+
+---
+
+## License
+
+Licensed under the **MIT Non-Commercial License (MITNC)** — see [LICENSE](LICENSE) for details.

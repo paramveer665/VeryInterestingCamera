@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">!Cam</string>
+    <string name="app_name">VeryInteresting Camera</string>
     <string name="camera_permission_title">CAMERA ACCESS REQUIRED</string>
-    <string name="camera_permission_rationale">!Cam needs camera access to run the live OpenGL burn-in viewfinder and capture graded stills directly to DCIM/NotBoringCam.</string>
+    <string name="camera_permission_rationale">VeryInteresting Camera needs camera access to run the live OpenGL burn-in viewfinder and capture graded stills directly to DCIM/VeryInterestingCam.</string>
     <string name="grant_permission">ENABLE CAMERA</string>
 </resources>

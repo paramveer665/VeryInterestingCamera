@@ -5,19 +5,46 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Optional version override (e.g. 1.1.0)"
+        required: false
+        default: ""
+      version_code:
+        description: "Optional numeric versionCode override (e.g. 2)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
 
 jobs:
   release:
-    name: Build & Publish GitHub Release
+    name: Build, Archive & Publish Release APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release version
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          elif [ -n "${{ inputs.version }}" ]; then
+            VERSION="${{ inputs.version }}"
+          else
+            VERSION=$(grep -oP 'APP_VERSION_NAME.*\?:\s*"\K[^"]+' app/build.gradle.kts || echo "1.0.0")
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "APP_VERSION_NAME=$VERSION" >> "$GITHUB_ENV"
+          if [ -n "${{ inputs.version_code }}" ]; then
+            echo "APP_VERSION_CODE=${{ inputs.version_code }}" >> "$GITHUB_ENV"
+          fi
+          echo "Resolved release version: v$VERSION"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -45,13 +72,58 @@ jobs:
             echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
             echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
-            echo "Release signing enabled."
+            echo "Release signing enabled with repository keystore."
           else
-            echo "KEYSTORE_BASE64 not set; building unsigned release APK."
+            echo "KEYSTORE_BASE64 not set; release APK will be signed with debug keystore for direct install."
           fi
 
       - name: Run unit tests & build APKs
         run: ./gradlew testDebugUnitTest assembleDebug assembleRelease --stacktrace
+
+      - name: Archive versioned Release APK into assets/releases
+        run: |
+          set -e
+          TMP_STAGE=$(mktemp -d)
+          cp app/build/outputs/apk/release/app-release.apk "$TMP_STAGE/VeryInterestingCamera-v${VERSION}-release.apk"
+          (cd "$TMP_STAGE" && sha256sum "VeryInterestingCamera-v${VERSION}-release.apk" > SHA256SUMS.txt)
+
+          DEFAULT_BRANCH=$(git remote show origin | awk '/HEAD branch/ {print $NF}')
+          git fetch origin "$DEFAULT_BRANCH"
+          git checkout -B "$DEFAULT_BRANCH" "origin/$DEFAULT_BRANCH"
+
+          DEST="assets/releases/v${VERSION}"
+          mkdir -p "$DEST"
+          cp "$TMP_STAGE/VeryInterestingCamera-v${VERSION}-release.apk" "$DEST/"
+          cp "$TMP_STAGE/SHA256SUMS.txt" "$DEST/"
+          rm -rf "$TMP_STAGE"
+
+          {
+            echo "# Versioned Release APKs"
+            echo ""
+            echo "Direct downloads for versioned release builds of **VeryInteresting Camera** (automatically updated by GitHub Actions CI/CD)."
+            echo ""
+            echo "| Version | APK | Size | SHA-256 (prefix) | Checksums |"
+            echo "| :--- | :--- | :--- | :--- | :--- |"
+            for apk in $(ls -1 assets/releases/v*/VeryInterestingCamera-*-release.apk 2>/dev/null | sort -Vr); do
+              dir=$(dirname "$apk")
+              ver=$(basename "$dir")
+              file=$(basename "$apk")
+              bytes=$(stat -c%s "$apk")
+              mb=$(awk "BEGIN {printf \"%.2f MB\", $bytes / 1048576}")
+              sha=$(cut -d' ' -f1 "$dir/SHA256SUMS.txt" 2>/dev/null | cut -c1-12 || echo "n/a")
+              echo "| \`${ver}\` | [${file}](${ver}/${file}) | ${mb} | \`${sha}...\` | [SHA256SUMS.txt](${ver}/SHA256SUMS.txt) |"
+            done
+          } > assets/releases/README.md
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/releases/
+          if git diff --cached --quiet; then
+            echo "No changes to assets/releases/ to commit."
+          else
+            git commit -m "chore(release): publish VeryInterestingCamera v${VERSION} release APK to assets [skip ci]"
+            git push origin "HEAD:${DEFAULT_BRANCH}"
+          fi
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
@@ -59,5 +131,5 @@ jobs:
         with:
           generate_release_notes: true
           files: |
-            app/build/outputs/apk/debug/*.apk
-            app/build/outputs/apk/release/*.apk
+            assets/releases/v${{ env.VERSION }}/VeryInterestingCamera-v${{ env.VERSION }}-release.apk
+            assets/releases/v${{ env.VERSION }}/SHA256SUMS.txt
