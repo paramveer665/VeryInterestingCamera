@@ -184,6 +184,68 @@ object ColorSpaces {
         outRgb[2] = (b * bGain * norm).coerceIn(0f, 1f)
     }
 
+    /**
+     * Extended linear-light white balance preserving luminance and preventing gamma hue twist.
+     */
+    fun applyLinearWhiteBalance(
+        lr: Float,
+        lg: Float,
+        lb: Float,
+        temperature: Float,
+        tint: Float,
+        outLin: FloatArray
+    ) {
+        val rGain = (1f + temperature * 0.32f + tint * 0.12f).coerceAtLeast(0.35f)
+        val gGain = (1f - tint * 0.22f).coerceAtLeast(0.35f)
+        val bGain = (1f - temperature * 0.32f + tint * 0.12f).coerceAtLeast(0.35f)
+        val norm = 1f / max(0.2126f * rGain + 0.7152f * gGain + 0.0722f * bGain, 0.1f)
+        outLin[0] = max(0f, lr * rGain * norm)
+        outLin[1] = max(0f, lg * gGain * norm)
+        outLin[2] = max(0f, lb * bGain * norm)
+    }
+
+    /**
+     * Chromaticity-preserving rational filmic shoulder in extended linear light.
+     * Scales RGB uniformly above knee to preserve hue angle, then gently desaturates extreme speculars.
+     */
+    fun applyHighlightRolloff(
+        lr: Float,
+        lg: Float,
+        lb: Float,
+        rolloff: Float,
+        outLin: FloatArray
+    ) {
+        val r = max(0f, lr)
+        val g = max(0f, lg)
+        val b = max(0f, lb)
+        val peak = max(r, max(g, b))
+        val knee = lerp(0.92f, 0.52f, rolloff.coerceIn(0f, 1f))
+        val scale = if (peak > knee) {
+            val excess = peak - knee
+            val head = 1f - knee
+            val compressed = knee + head * (excess / (excess + head))
+            compressed / peak
+        } else {
+            1f
+        }
+        var sr = r * scale
+        var sg = g * scale
+        var sb = b * scale
+
+        // Subtle specular desaturation above 0.90 linear (film emulsion highlight behavior)
+        val peakAfter = max(sr, max(sg, sb))
+        if (peakAfter > 0.90f) {
+            val desatAmt = smoothstep(0.90f, 1.0f, peakAfter) * 0.35f * rolloff.coerceIn(0f, 1f)
+            val luma = luma709(sr, sg, sb)
+            sr = lerp(sr, luma, desatAmt)
+            sg = lerp(sg, luma, desatAmt)
+            sb = lerp(sb, luma, desatAmt)
+        }
+        outLin[0] = sr.coerceIn(0f, 1f)
+        outLin[1] = sg.coerceIn(0f, 1f)
+        outLin[2] = sb.coerceIn(0f, 1f)
+    }
+
     fun rgbDistanceSq(r1: Float, g1: Float, b1: Float, r2: Float, g2: Float, b2: Float): Float {
         val dr = r1 - r2
         val dg = g1 - g2

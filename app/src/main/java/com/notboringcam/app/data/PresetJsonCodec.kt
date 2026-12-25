@@ -95,6 +95,7 @@ object PresetJsonCodec {
         kvFloat(sb, "whites", g.whites); sb.append(',')
         kvFloat(sb, "blacks", g.blacks); sb.append(',')
         kvFloat(sb, "fade", g.fade); sb.append(',')
+        kvFloat(sb, "highlightRolloff", g.highlightRolloff); sb.append(',')
         kvFloat(sb, "temperature", g.temperature); sb.append(',')
         kvFloat(sb, "tint", g.tint); sb.append(',')
         kvFloat(sb, "vibrance", g.vibrance); sb.append(',')
@@ -159,6 +160,7 @@ object PresetJsonCodec {
             whites = gm.float("whites", 0f),
             blacks = gm.float("blacks", 0f),
             fade = gm.float("fade", 0f),
+            highlightRolloff = gm.float("highlightRolloff", 0.30f),
             temperature = gm.float("temperature", 0f),
             tint = gm.float("tint", 0f),
             vibrance = gm.float("vibrance", 0f),

@@ -28,6 +28,7 @@ uniform float uShadows;
 uniform float uWhites;
 uniform float uBlacks;
 uniform float uFade;
+uniform float uHighlightRolloff;
 
 uniform float uTemperature;
 uniform float uTint;
@@ -78,12 +79,33 @@ vec3 linearToSrgb(vec3 c) {
     return mix(hi, lo, step(x, vec3(0.0031308)));
 }
 
-vec3 applyWhiteBalance(vec3 c, float temp, float tint) {
-    float rGain = max(1.0 + temp * 0.22 + tint * 0.08, 0.4);
-    float gGain = max(1.0 - tint * 0.16, 0.4);
-    float bGain = max(1.0 - temp * 0.22 + tint * 0.08, 0.4);
+vec3 applyLinearWhiteBalance(vec3 lin, float temp, float tint) {
+    float rGain = max(1.0 + temp * 0.32 + tint * 0.12, 0.35);
+    float gGain = max(1.0 - tint * 0.22, 0.35);
+    float bGain = max(1.0 - temp * 0.32 + tint * 0.12, 0.35);
     float norm = 1.0 / max(0.2126 * rGain + 0.7152 * gGain + 0.0722 * bGain, 0.1);
-    return clamp(c * vec3(rGain, gGain, bGain) * norm, 0.0, 1.0);
+    return max(lin * vec3(rGain, gGain, bGain) * norm, vec3(0.0));
+}
+
+vec3 applyHighlightRolloff(vec3 linIn, float rolloff) {
+    vec3 lin = max(linIn, vec3(0.0));
+    float peak = max(lin.r, max(lin.g, lin.b));
+    float knee = mix(0.92, 0.52, clamp(rolloff, 0.0, 1.0));
+    float scale = 1.0;
+    if (peak > knee) {
+        float excess = peak - knee;
+        float head = 1.0 - knee;
+        float compressed = knee + head * (excess / (excess + head));
+        scale = compressed / peak;
+    }
+    vec3 outLin = lin * scale;
+    float peakAfter = max(outLin.r, max(outLin.g, outLin.b));
+    if (peakAfter > 0.90) {
+        float desatAmt = smoothstep(0.90, 1.0, peakAfter) * 0.35 * clamp(rolloff, 0.0, 1.0);
+        float luma = luma709(outLin);
+        outLin = mix(outLin, vec3(luma), desatAmt);
+    }
+    return clamp(outLin, 0.0, 1.0);
 }
 
 float evalToneChannel(float xIn) {
@@ -236,21 +258,20 @@ vec3 applyFullGrade(vec3 srcColor, vec3 localBlurAvg, vec3 halationBright, vec2 
         c = clamp(c + detail * uClarity * 0.55 * max(midMask, 0.15), 0.0, 1.0);
     }
 
-    // 1. Exposure + optional HL-Safe (ETTR) linear shadow/midtone recovery
-    if (abs(uExposureEv) > 0.001 || uHighlightProtect != 0) {
+    // 1–2. Extended linear-light exposure, HL-Safe recovery, white balance & filmic highlight roll-off
+    float effRolloff = (uHighlightProtect != 0) ? max(uHighlightRolloff, 0.65) : uHighlightRolloff;
+    if (abs(uExposureEv) > 0.001 || uHighlightProtect != 0 || abs(uTemperature) > 0.001 || abs(uTint) > 0.001 || effRolloff > 0.01) {
         vec3 lin = srgbToLinear(c) * pow(2.0, uExposureEv);
         if (uHighlightProtect != 0) {
             float lumaLin = luma709(lin);
             float liftMask = 1.0 - smoothstep(0.18, 0.72, lumaLin);
-            float liftGain = mix(1.0, 1.28, liftMask);
-            lin *= liftGain;
+            lin *= mix(1.0, 1.28, liftMask);
         }
-        c = linearToSrgb(clamp(lin, 0.0, 1.0));
-    }
-
-    // 2. White balance
-    if (abs(uTemperature) > 0.001 || abs(uTint) > 0.001) {
-        c = applyWhiteBalance(c, uTemperature, uTint);
+        if (abs(uTemperature) > 0.001 || abs(uTint) > 0.001) {
+            lin = applyLinearWhiteBalance(lin, uTemperature, uTint);
+        }
+        lin = applyHighlightRolloff(lin, effRolloff);
+        c = linearToSrgb(lin);
     }
 
     // 3. Parametric tone curve & matte fade
@@ -505,6 +526,7 @@ class GradeUniformBinder(private val program: Int) {
     private val uWhites = GLES30.glGetUniformLocation(program, "uWhites")
     private val uBlacks = GLES30.glGetUniformLocation(program, "uBlacks")
     private val uFade = GLES30.glGetUniformLocation(program, "uFade")
+    private val uHighlightRolloff = GLES30.glGetUniformLocation(program, "uHighlightRolloff")
 
     private val uTemperature = GLES30.glGetUniformLocation(program, "uTemperature")
     private val uTint = GLES30.glGetUniformLocation(program, "uTint")
@@ -563,6 +585,7 @@ class GradeUniformBinder(private val program: Int) {
         GLES30.glUniform1f(uWhites, g.whites)
         GLES30.glUniform1f(uBlacks, g.blacks)
         GLES30.glUniform1f(uFade, g.fade)
+        GLES30.glUniform1f(uHighlightRolloff, g.highlightRolloff)
 
         GLES30.glUniform1f(uTemperature, g.temperature)
         GLES30.glUniform1f(uTint, g.tint)

@@ -329,6 +329,7 @@ fun PresetLabScreen(
                     HardwareSlider("WHITES", g.whites, -1f..1f, { v -> onUpdateGrade { it.copy(whites = v) } }, onTick = onTick)
                     HardwareSlider("BLACKS", g.blacks, -1f..1f, { v -> onUpdateGrade { it.copy(blacks = v) } }, onTick = onTick)
                     HardwareSlider("MATTE FADE", g.fade, 0f..0.35f, { v -> onUpdateGrade { it.copy(fade = v) } }, formatValue = { "${(it * 100).toInt()}%" }, onTick = onTick)
+                    HardwareSlider("HL ROLL-OFF", g.highlightRolloff, 0f..1f, { v -> onUpdateGrade { it.copy(highlightRolloff = v) } }, formatValue = { "${(it * 100).toInt()}%" }, onTick = onTick)
                 }
 
                 LabTab.COLOR -> {

@@ -19,10 +19,27 @@ class OpticalLightAndColorTest {
         Lut3DGenerator.applyColorGradePixel(0.18f, 0.18f, 0.18f, neutral, outOn, highlightProtect = true)
         assertTrue("Expected shadow lift under HL-Safe (${outOn[0]} vs ${outOff[0]})", outOn[0] > outOff[0] + 0.015f)
 
-        // Bright highlight should stay controlled without clipping past 1.0
+        // Bright highlight should compress softly via boosted HL-Safe roll-off without clipping past 1.0
         Lut3DGenerator.applyColorGradePixel(0.95f, 0.95f, 0.95f, neutral, outOff, highlightProtect = false)
         Lut3DGenerator.applyColorGradePixel(0.95f, 0.95f, 0.95f, neutral, outOn, highlightProtect = true)
-        assertEquals(outOff[0], outOn[0], 0.01f)
-        assertTrue(outOn[0] <= 1.0f)
+        assertTrue("Expected HL-Safe highlight <= standard (${outOn[0]} vs ${outOff[0]})", outOn[0] <= outOff[0] + 0.001f)
+        assertTrue("Expected HL-Safe highlight stays bright (${outOn[0]})", outOn[0] in 0.85f..0.999f)
+    }
+
+    @Test
+    fun linearHighlightRolloffCompressesExtremesAndPreservesHue() {
+        val out = FloatArray(3)
+        com.notboringcam.app.color.ColorSpaces.applyHighlightRolloff(2.5f, 1.5f, 0.7f, 0.5f, out)
+        assertTrue("Expected compressed peak < 1.0, got ${out[0]}", out[0] in 0.75f..0.999f)
+        assertTrue("Expected ordering R > G > B preserved", out[0] > out[1] && out[1] > out[2])
+
+        val hslIn = FloatArray(3)
+        val hslOut = FloatArray(3)
+        com.notboringcam.app.color.ColorSpaces.rgbToHsl(0.95f, 0.57f, 0.27f, hslIn)
+        val grade = ColorGradeParams(exposureEv = 0.8f, highlightRolloff = 0.65f)
+        Lut3DGenerator.applyColorGradePixel(0.95f, 0.57f, 0.27f, grade, out)
+        com.notboringcam.app.color.ColorSpaces.rgbToHsl(out[0], out[1], out[2], hslOut)
+        val hueDrift = kotlin.math.abs(com.notboringcam.app.color.ColorSpaces.hueDiffDeg(hslIn[0], hslOut[0]))
+        assertTrue("Expected hue preserved within 8 deg, got drift=$hueDrift", hueDrift < 8f)
     }
 }

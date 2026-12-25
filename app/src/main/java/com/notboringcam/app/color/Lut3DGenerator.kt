@@ -26,8 +26,9 @@ object Lut3DGenerator {
         var gr = gIn.coerceIn(0f, 1f)
         var b = bIn.coerceIn(0f, 1f)
 
-        // 1. Exposure + optional HL-Safe (ETTR) linear shadow/midtone recovery
-        if (g.exposureEv != 0f || highlightProtect) {
+        // 1–2. Extended linear-light exposure, HL-Safe recovery, white balance & filmic roll-off
+        val effRolloff = if (highlightProtect) max(g.highlightRolloff, 0.65f) else g.highlightRolloff
+        if (g.exposureEv != 0f || highlightProtect || g.temperature != 0f || g.tint != 0f || effRolloff > 0.01f) {
             val evMult = 2f.pow(g.exposureEv)
             var lr = ColorSpaces.srgbToLinear(r) * evMult
             var lg = ColorSpaces.srgbToLinear(gr) * evMult
@@ -40,17 +41,16 @@ object Lut3DGenerator {
                 lg *= liftGain
                 lb *= liftGain
             }
-            r = ColorSpaces.linearToSrgb(lr.coerceIn(0f, 1f))
-            gr = ColorSpaces.linearToSrgb(lg.coerceIn(0f, 1f))
-            b = ColorSpaces.linearToSrgb(lb.coerceIn(0f, 1f))
-        }
-
-        // 2. White balance (Temperature + Tint)
-        if (g.temperature != 0f || g.tint != 0f) {
-            ColorSpaces.applyWhiteBalance(r, gr, b, g.temperature, g.tint, outRgb)
-            r = outRgb[0]
-            gr = outRgb[1]
-            b = outRgb[2]
+            if (g.temperature != 0f || g.tint != 0f) {
+                ColorSpaces.applyLinearWhiteBalance(lr, lg, lb, g.temperature, g.tint, outRgb)
+                lr = outRgb[0]
+                lg = outRgb[1]
+                lb = outRgb[2]
+            }
+            ColorSpaces.applyHighlightRolloff(lr, lg, lb, effRolloff, outRgb)
+            r = ColorSpaces.linearToSrgb(outRgb[0])
+            gr = ColorSpaces.linearToSrgb(outRgb[1])
+            b = ColorSpaces.linearToSrgb(outRgb[2])
         }
 
         // 3. Parametric tone curve + matte fade

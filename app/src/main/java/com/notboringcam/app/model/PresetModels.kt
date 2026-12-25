@@ -131,6 +131,7 @@ data class ColorGradeParams(
     val whites: Float = 0f,
     val blacks: Float = 0f,
     val fade: Float = 0f,
+    val highlightRolloff: Float = 0.30f,
     // Color
     val temperature: Float = 0f,
     val tint: Float = 0f,
@@ -162,6 +163,7 @@ data class ColorGradeParams(
             whites = whites.coerceIn(-1f, 1f),
             blacks = blacks.coerceIn(-1f, 1f),
             fade = fade.coerceIn(0f, 0.35f),
+            highlightRolloff = highlightRolloff.coerceIn(0f, 1f),
             temperature = temperature.coerceIn(-1f, 1f),
             tint = tint.coerceIn(-1f, 1f),
             vibrance = vibrance.coerceIn(-1f, 1f),
