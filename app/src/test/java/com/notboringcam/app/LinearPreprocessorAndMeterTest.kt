@@ -50,4 +50,48 @@ class LinearPreprocessorAndMeterTest {
         val chromaAfter = abs(clean.getR(8, 8) - clean.getB(8, 8))
         assertTrue("Chroma noise should shrink ($chromaAfter vs $chromaBefore)", chromaAfter < chromaBefore * 0.5f)
     }
+
+    @Test
+    fun lightMeterDetectsClippingCrushDynamicRangeAndKelvin() {
+        val bright = RgbImage.fromGenerator(16, 16) { _, _, out ->
+            out[0] = 0.99f; out[1] = 0.99f; out[2] = 0.99f
+        }
+        val bRes = com.notboringcam.app.color.LightMeterAnalyzer.analyzeRgbImage(bright)
+        assertTrue("Expected clipping >= 99%, got ${bRes.highlightClipPercent}", bRes.highlightClipPercent >= 99f)
+        assertTrue(bRes.advisory.contains("CLIP"))
+
+        val dark = RgbImage.fromGenerator(16, 16) { _, _, out ->
+            out[0] = 0.01f; out[1] = 0.01f; out[2] = 0.01f
+        }
+        val dRes = com.notboringcam.app.color.LightMeterAnalyzer.analyzeRgbImage(dark)
+        assertTrue("Expected crush >= 99%, got ${dRes.shadowCrushPercent}", dRes.shadowCrushPercent >= 99f)
+
+        val highDr = RgbImage.fromGenerator(32, 8) { x, _, out ->
+            val v = if (x < 16) 0.02f else 0.98f
+            out[0] = v; out[1] = v; out[2] = v
+        }
+        val drRes = com.notboringcam.app.color.LightMeterAnalyzer.analyzeRgbImage(highDr)
+        assertTrue("Expected DR > 7 stops, got ${drRes.dynamicRangeStops}", drRes.dynamicRangeStops > 7f)
+
+        val warm = RgbImage.fromGenerator(8, 8) { _, _, out ->
+            out[0] = 0.95f; out[1] = 0.72f; out[2] = 0.45f
+        }
+        val cool = RgbImage.fromGenerator(8, 8) { _, _, out ->
+            out[0] = 0.45f; out[1] = 0.72f; out[2] = 0.98f
+        }
+        val wK = com.notboringcam.app.color.LightMeterAnalyzer.analyzeRgbImage(warm).estimatedKelvin
+        val cK = com.notboringcam.app.color.LightMeterAnalyzer.analyzeRgbImage(cool).estimatedKelvin
+        assertTrue("Expected cool scene Kelvin ($cK) > warm scene Kelvin ($wK)", cK > wK)
+
+        // RGBA buffer parity
+        val rgba = ByteArray(4 * 4 * 4)
+        for (i in 0 until 16) {
+            rgba[i * 4] = 250.toByte()
+            rgba[i * 4 + 1] = 250.toByte()
+            rgba[i * 4 + 2] = 250.toByte()
+            rgba[i * 4 + 3] = 255.toByte()
+        }
+        val rgbaRes = com.notboringcam.app.color.LightMeterAnalyzer.analyzeRgbaBuffer(rgba, 4, 4, 16)
+        assertTrue(rgbaRes.highlightClipPercent >= 99f)
+    }
 }

@@ -370,6 +370,8 @@ precision highp float;
 precision highp sampler3D;
 
 uniform samplerExternalOES uCameraTex;
+uniform int uZebraEnabled;
+uniform float uZebraPhase;
 
 in vec2 vTexCoord;
 in vec2 vScreenUv;
@@ -428,6 +430,23 @@ void main() {
     }
 
     vec3 graded = applyFullGrade(raw, blurAvg, psf, vScreenUv);
+
+    // Live-only clipping zebras (never included in STILL_FRAGMENT_SHADER)
+    if (uZebraEnabled != 0) {
+        float peak = max(graded.r, max(graded.g, graded.b));
+        float lum = luma709(graded);
+        vec2 px = vScreenUv * max(uResolution, vec2(320.0));
+        if (peak > 0.975) {
+            float stripe = step(0.5, fract((px.x + px.y + uZebraPhase) / 14.0));
+            graded = mix(graded, vec3(1.0, 0.38, 0.12), stripe * 0.65);
+        } else if (lum < 0.022) {
+            float s1 = step(0.80, fract((px.x + px.y) / 12.0));
+            float s2 = step(0.80, fract((px.x - px.y) / 12.0));
+            float cross = max(s1, s2);
+            graded = mix(graded, vec3(0.18, 0.45, 0.96), cross * 0.55);
+        }
+    }
+
     fragColor = vec4(graded, 1.0);
 }
 """

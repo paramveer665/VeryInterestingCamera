@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.notboringcam.app.color.BeforeAfterLutCalibrator
 import com.notboringcam.app.color.CpuBurnInProcessor
+import com.notboringcam.app.color.LightMeterTelemetry
 import com.notboringcam.app.color.Lut3D
 import com.notboringcam.app.color.MultiPhotoTasteExtractor
 import com.notboringcam.app.color.RgbImage
@@ -71,6 +72,9 @@ data class CameraUiState(
     val supportsRawDng: Boolean = false,
     val rawDngEnabled: Boolean = false,
     val saveCleanMaster: Boolean = false,
+    val histogramEnabled: Boolean = false,
+    val zebraEnabled: Boolean = false,
+    val lightTelemetry: LightMeterTelemetry? = null,
     val zoomRatio: Float = 1.0f,
     val minZoom: Float = 1.0f,
     val maxZoom: Float = 5.0f,
@@ -303,6 +307,18 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleCleanMaster() {
         _uiState.update { it.copy(saveCleanMaster = !it.saveCleanMaster) }
+    }
+
+    fun toggleHistogram() {
+        _uiState.update { it.copy(histogramEnabled = !it.histogramEnabled) }
+    }
+
+    fun toggleZebra() {
+        _uiState.update { it.copy(zebraEnabled = !it.zebraEnabled) }
+    }
+
+    fun updateLightTelemetry(telemetry: LightMeterTelemetry) {
+        _uiState.update { it.copy(lightTelemetry = telemetry) }
     }
 
     fun updateCameraCapabilities(

@@ -28,6 +28,7 @@ class CameraGlRenderer(
     /** Applied ONLY when the camera sensor lacks hardware exposure compensation (prevents double EV). */
     @Volatile var digitalEvFallback: Float = 0f
     @Volatile var highlightProtect: Boolean = false
+    @Volatile var zebraEnabled: Boolean = false
     @Volatile var splitCompareEnabled: Boolean = false
     @Volatile var splitComparePosition: Float = 0.5f
     @Volatile var isFrontCamera: Boolean = false
@@ -46,6 +47,8 @@ class CameraGlRenderer(
     private var uStMatrixLoc = -1
     private var uCropMatrixLoc = -1
     private var uCameraTexLoc = -1
+    private var uZebraEnabledLoc = -1
+    private var uZebraPhaseLoc = -1
 
     private var oesTextureId = 0
     private var lutTextureId = 0
@@ -91,6 +94,8 @@ class CameraGlRenderer(
         uStMatrixLoc = GLES30.glGetUniformLocation(program, "uStMatrix")
         uCropMatrixLoc = GLES30.glGetUniformLocation(program, "uCropMatrix")
         uCameraTexLoc = GLES30.glGetUniformLocation(program, "uCameraTex")
+        uZebraEnabledLoc = GLES30.glGetUniformLocation(program, "uZebraEnabled")
+        uZebraPhaseLoc = GLES30.glGetUniformLocation(program, "uZebraPhase")
 
         oesTextureId = createOesTexture()
         lutTextureId = createIdentityLut3DTexture()
@@ -148,6 +153,8 @@ class CameraGlRenderer(
 
         GLES30.glUniformMatrix4fv(uStMatrixLoc, 1, false, stMatrix, 0)
         GLES30.glUniformMatrix4fv(uCropMatrixLoc, 1, false, cropMatrix, 0)
+        GLES30.glUniform1i(uZebraEnabledLoc, if (zebraEnabled) 1 else 0)
+        GLES30.glUniform1f(uZebraPhaseLoc, (frameCounter % 28L).toFloat() * 0.5f)
 
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTextureId)

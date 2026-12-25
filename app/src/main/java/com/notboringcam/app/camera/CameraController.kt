@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CaptureRequest
+import android.util.Size
 import android.view.Surface
 import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraControl
@@ -14,14 +15,19 @@ import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.core.SurfaceOrientedMeteringPointFactory
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
+import com.notboringcam.app.color.LightMeterAnalyzer
+import com.notboringcam.app.color.LightMeterTelemetry
 import com.notboringcam.app.gl.CameraGlRenderer
 import com.notboringcam.app.model.FlashModeOption
 import com.notboringcam.app.model.PreProcessingMode
@@ -34,7 +40,7 @@ import kotlin.math.roundToInt
  * Manages CameraX lifecycle binding with clean Camera2 ISP pre-processing,
  * AE/AWB lock, RAW_SENSOR (.dng) capture handoff, exposure/zoom/flash/tap-to-focus.
  */
-@OptIn(ExperimentalCamera2Interop::class)
+@OptIn(markerClass = [ExperimentalCamera2Interop::class])
 class CameraController(
     private val context: Context,
     private val glRenderer: CameraGlRenderer,
@@ -45,9 +51,11 @@ class CameraController(
         supportsHardwareEv: Boolean,
         supportsRawDng: Boolean
     ) -> Unit,
+    private val onLightTelemetry: (LightMeterTelemetry) -> Unit = {},
     private val onError: (String) -> Unit
 ) {
     private val captureExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val analyzerExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val mainExecutor = ContextCompat.getMainExecutor(context)
 
     private var cameraProvider: ProcessCameraProvider? = null
@@ -57,6 +65,9 @@ class CameraController(
     private var currentPreview: Preview? = null
     private var surfaceTexture: SurfaceTexture? = null
     private var lifecycleOwner: LifecycleOwner? = null
+
+    @Volatile var histogramEnabled: Boolean = false
+    @Volatile private var lastMeterMs: Long = 0L
 
     var isFrontCamera: Boolean = false
         private set
@@ -147,8 +158,55 @@ class CameraController(
                 applyIspOptions(Camera2Interop.Extender(captureBuilder), preProcessingMode)
                 val capture = captureBuilder.build()
 
+                val analysisSelector = ResolutionSelector.Builder()
+                    .setResolutionStrategy(
+                        ResolutionStrategy(
+                            Size(160, 120),
+                            ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                        )
+                    )
+                    .build()
+                val analysis = ImageAnalysis.Builder()
+                    .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .setResolutionSelector(analysisSelector)
+                    .build()
+                    .also { useCase ->
+                        useCase.setAnalyzer(analyzerExecutor) { imageProxy ->
+                            try {
+                                val now = System.currentTimeMillis()
+                                if (histogramEnabled && now - lastMeterMs >= 160L) {
+                                    lastMeterMs = now
+                                    val plane = imageProxy.planes[0]
+                                    val buf = plane.buffer
+                                    buf.rewind()
+                                    val bytes = ByteArray(buf.remaining())
+                                    buf.get(bytes)
+                                    val telemetry = LightMeterAnalyzer.analyzeRgbaBuffer(
+                                        bytes = bytes,
+                                        width = imageProxy.width,
+                                        height = imageProxy.height,
+                                        rowStride = plane.rowStride,
+                                        pixelStride = plane.pixelStride
+                                    )
+                                    onLightTelemetry(telemetry)
+                                }
+                            } catch (_: Throwable) {
+                                // Metering failures must never disrupt the viewfinder
+                            } finally {
+                                imageProxy.close()
+                            }
+                        }
+                    }
+
                 provider.unbindAll()
-                val camera = provider.bindToLifecycle(owner, selector, preview, capture)
+                val camera = try {
+                    provider.bindToLifecycle(owner, selector, preview, capture, analysis)
+                } catch (_: IllegalArgumentException) {
+                    // Fallback on devices whose stream configuration rejects 3 simultaneous use cases
+                    provider.unbindAll()
+                    provider.bindToLifecycle(owner, selector, preview, capture)
+                }
                 activeCamera = camera
                 currentPreview = preview
                 imageCapture = capture
@@ -310,6 +368,7 @@ class CameraController(
         } catch (_: Throwable) {
         }
         captureExecutor.shutdown()
+        analyzerExecutor.shutdown()
     }
 
     private fun mapFlashMode(option: FlashModeOption): Int = when (option) {

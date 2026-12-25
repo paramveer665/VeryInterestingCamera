@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -92,6 +94,8 @@ fun CameraScreen(
     onCyclePreProcessing: () -> Unit,
     onToggleRawDng: () -> Unit,
     onToggleCleanMaster: () -> Unit,
+    onToggleHistogram: () -> Unit,
+    onToggleZebra: () -> Unit,
     onSwitchCamera: () -> Unit,
     onSelectDialMode: (DialMode) -> Unit,
     onDialStep: (Int) -> Unit,
@@ -116,6 +120,7 @@ fun CameraScreen(
         state.evBias,
         state.supportsHardwareEv,
         state.highlightProtectEnabled,
+        state.zebraEnabled,
         state.splitCompareEnabled,
         state.splitComparePosition,
         state.isFrontCamera
@@ -123,6 +128,7 @@ fun CameraScreen(
         glRenderer.activeGrade = state.activePreset.grade
         glRenderer.digitalEvFallback = if (state.supportsHardwareEv) 0f else state.evBias
         glRenderer.highlightProtect = state.highlightProtectEnabled
+        glRenderer.zebraEnabled = state.zebraEnabled
         glRenderer.updateLut(state.activeLut)
         glRenderer.splitCompareEnabled = state.splitCompareEnabled
         glRenderer.splitComparePosition = state.splitComparePosition
@@ -219,8 +225,9 @@ fun CameraScreen(
                 .clip(RoundedCornerShape(10.dp))
                 .background(NbColors.DeckAnodized)
                 .border(1.dp, NbColors.BevelHighlight.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 6.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             PhysicalToggleButton(
@@ -250,6 +257,20 @@ fun CameraScreen(
                 ledColor = NbColors.SkyLut,
                 compact = true,
                 onClick = if (state.supportsRawDng) onToggleRawDng else onToggleCleanMaster
+            )
+            PhysicalToggleButton(
+                label = "HIST",
+                active = state.histogramEnabled,
+                ledColor = NbColors.ReadySage,
+                compact = true,
+                onClick = onToggleHistogram
+            )
+            PhysicalToggleButton(
+                label = "ZBR",
+                active = state.zebraEnabled,
+                ledColor = NbColors.DangerRed,
+                compact = true,
+                onClick = onToggleZebra
             )
         }
 
@@ -301,7 +322,9 @@ fun CameraScreen(
                 splitPosition = state.splitComparePosition,
                 onSplitPositionChange = onSplitPositionChange,
                 countdownSeconds = state.countdownRemaining,
-                shutterPulse = state.shutterPulse
+                shutterPulse = state.shutterPulse,
+                histogramEnabled = state.histogramEnabled,
+                telemetry = state.lightTelemetry
             )
         }
 

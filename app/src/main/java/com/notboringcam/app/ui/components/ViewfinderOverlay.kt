@@ -11,10 +11,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,15 +32,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.notboringcam.app.color.LightMeterTelemetry
 import com.notboringcam.app.model.AspectRatioMode
 import com.notboringcam.app.model.GridMode
 import com.notboringcam.app.ui.theme.NbColors
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
@@ -59,6 +65,8 @@ fun ViewfinderOverlay(
     onSplitPositionChange: (Float) -> Unit,
     countdownSeconds: Int,
     shutterPulse: Boolean,
+    histogramEnabled: Boolean = false,
+    telemetry: LightMeterTelemetry? = null,
     modifier: Modifier = Modifier
 ) {
     val pulseAlpha by animateFloatAsState(
@@ -261,6 +269,16 @@ fun ViewfinderOverlay(
             }
         }
 
+        // Real-time matte OLED RGB + Luma histogram & light metering advisory
+        if (histogramEnabled && telemetry != null) {
+            LiveHistogramOverlay(
+                telemetry = telemetry,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 10.dp, bottom = if (splitCompareEnabled) 44.dp else 10.dp)
+            )
+        }
+
         // Big self-timer countdown numeral
         AnimatedVisibility(
             visible = countdownSeconds > 0,
@@ -285,6 +303,102 @@ fun ViewfinderOverlay(
                     .background(Color.Black.copy(alpha = pulseAlpha))
             )
         }
+    }
+}
+
+@Composable
+private fun LiveHistogramOverlay(
+    telemetry: LightMeterTelemetry,
+    modifier: Modifier = Modifier
+) {
+    val advisoryColor = when {
+        telemetry.advisory.startsWith("CLIPPING") -> NbColors.DangerRed
+        telemetry.advisory == "BALANCED" -> NbColors.ReadySage
+        else -> NbColors.AmberLed
+    }
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xD80B0C0E))
+            .border(0.8.dp, NbColors.BevelHighlight.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Canvas(
+            modifier = Modifier
+                .width(148.dp)
+                .height(46.dp)
+        ) {
+            val w = size.width
+            val h = size.height
+            // Subtle quarter-stop grid lines
+            val grid = Color.White.copy(alpha = 0.12f)
+            for (i in 1..3) {
+                val x = w * i / 4f
+                drawLine(grid, Offset(x, 0f), Offset(x, h), 1f)
+            }
+            drawLine(grid, Offset(0f, h * 0.5f), Offset(w, h * 0.5f), 1f)
+
+            val n = telemetry.lumaBins.size
+            if (n >= 2) {
+                val stepX = w / (n - 1).toFloat()
+                val lumaFill = Path().apply {
+                    moveTo(0f, h)
+                    for (i in 0 until n) {
+                        lineTo(i * stepX, h - telemetry.lumaBins[i].coerceIn(0f, 1f) * (h - 2f))
+                    }
+                    lineTo(w, h)
+                    close()
+                }
+                drawPath(lumaFill, color = Color.White.copy(alpha = 0.22f))
+
+                fun strokeBins(bins: FloatArray, color: Color, strokePx: Float) {
+                    val path = Path().apply {
+                        for (i in bins.indices) {
+                            val x = i * stepX
+                            val y = h - bins[i].coerceIn(0f, 1f) * (h - 2f)
+                            if (i == 0) moveTo(x, y) else lineTo(x, y)
+                        }
+                    }
+                    drawPath(path, color = color, style = Stroke(width = strokePx))
+                }
+
+                strokeBins(telemetry.redBins, Color(0xCCFF5252), 1.3.dp.toPx())
+                strokeBins(telemetry.greenBins, Color(0xCC5CD67A), 1.3.dp.toPx())
+                strokeBins(telemetry.blueBins, Color(0xCC4DA6FF), 1.3.dp.toPx())
+                strokeBins(telemetry.lumaBins, Color.White.copy(alpha = 0.85f), 1.1.dp.toPx())
+            }
+        }
+        Row(
+            modifier = Modifier.width(148.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = String.format(
+                    Locale.US,
+                    "%dK · %.1fEV · C%.0f%%",
+                    telemetry.estimatedKelvin,
+                    telemetry.dynamicRangeStops,
+                    telemetry.highlightClipPercent
+                ),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 7.5.sp,
+                color = NbColors.CeramicWhite
+            )
+        }
+        Text(
+            text = telemetry.advisory,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            fontSize = 7.5.sp,
+            color = advisoryColor,
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(advisoryColor.copy(alpha = 0.14f))
+                .border(0.6.dp, advisoryColor.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+                .padding(horizontal = 5.dp, vertical = 2.dp)
+        )
     }
 }
 

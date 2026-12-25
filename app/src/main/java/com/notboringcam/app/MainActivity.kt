@@ -96,6 +96,9 @@ class MainActivity : ComponentActivity() {
             onCapabilitiesChanged = { minZ, maxZ, hasFlash, supportsHardwareEv, supportsRawDng ->
                 viewModel.updateCameraCapabilities(minZ, maxZ, hasFlash, supportsHardwareEv, supportsRawDng)
             },
+            onLightTelemetry = { telemetry ->
+                viewModel.updateLightTelemetry(telemetry)
+            },
             onError = { msg -> viewModel.showStatus(msg) }
         )
 
@@ -138,6 +141,10 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(state.preProcessingMode) {
                     cameraController.setPreProcessingMode(state.preProcessingMode)
+                }
+
+                LaunchedEffect(state.histogramEnabled) {
+                    cameraController.histogramEnabled = state.histogramEnabled
                 }
 
                 LaunchedEffect(state.zoomRatio) {
@@ -228,6 +235,14 @@ class MainActivity : ComponentActivity() {
                                     onToggleCleanMaster = {
                                         feedbackEngine.playToggleClack()
                                         viewModel.toggleCleanMaster()
+                                    },
+                                    onToggleHistogram = {
+                                        feedbackEngine.playToggleClack()
+                                        viewModel.toggleHistogram()
+                                    },
+                                    onToggleZebra = {
+                                        feedbackEngine.playToggleClack()
+                                        viewModel.toggleZebra()
                                     },
                                     onSwitchCamera = {
                                         feedbackEngine.playToggleClack()
