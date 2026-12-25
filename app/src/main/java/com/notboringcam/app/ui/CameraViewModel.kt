@@ -372,6 +372,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         val digitalEvFallback = if (state.supportsHardwareEv) 0f else state.evBias
         val highlightProtect = state.highlightProtectEnabled
         val saveMaster = state.saveCleanMaster
+        val ispLabel = state.preProcessingMode.label
 
         viewModelScope.launch {
             _uiState.update { it.copy(shutterPulse = true, isBurningCapture = true) }
@@ -382,9 +383,16 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 val (saved, thumb, savedDng) = withContext(Dispatchers.Default) {
                     val now = System.currentTimeMillis()
                     val app = getApplication<Application>()
+                    val opticalExif = BitmapImageAdapter.extractOpticalExif(jpegBytes)
+                    val note = "ISP:$ispLabel HL:${if (highlightProtect) "ON" else "OFF"}"
                     val upright = BitmapImageAdapter.decodeCapturedJpeg(jpegBytes, rotationDegrees, mirrored)
                     if (saveMaster) {
-                        MediaStoreRepository.saveCleanMasterJpeg(app, upright, dateTakenMs = now)
+                        MediaStoreRepository.saveCleanMasterJpeg(
+                            context = app,
+                            bitmap = upright,
+                            dateTakenMs = now,
+                            opticalExif = opticalExif
+                        )
                     }
                     val dngName = if (dngBytes != null) {
                         MediaStoreRepository.saveRawDng(app, dngBytes, preset.name, dateTakenMs = now)
@@ -404,7 +412,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                         context = app,
                         bitmap = burned,
                         presetName = preset.name,
-                        dateTakenMs = now
+                        dateTakenMs = now,
+                        opticalExif = opticalExif,
+                        processingNote = note
                     )
                     val previewThumb = Bitmap.createScaledBitmap(burned, 140, 140, true)
                     burned.recycle()

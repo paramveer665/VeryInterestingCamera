@@ -23,10 +23,56 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
+ * Optical camera metadata extracted from the original sensor JPEG before Bitmap decoding.
+ */
+data class CapturedExifMetadata(
+    val make: String? = null,
+    val model: String? = null,
+    val fNumber: String? = null,
+    val exposureTime: String? = null,
+    val iso: String? = null,
+    val focalLength: String? = null,
+    val focalLength35mm: String? = null,
+    val whiteBalance: String? = null,
+    val flash: String? = null,
+    val dateTimeOriginal: String? = null,
+    val exposureBias: String? = null,
+    val gpsLatitude: String? = null,
+    val gpsLatitudeRef: String? = null,
+    val gpsLongitude: String? = null,
+    val gpsLongitudeRef: String? = null
+)
+
+/**
  * Android Bitmap / URI <-> pure-Kotlin RgbImage bridge, EXIF orientation handling,
  * and direct pixel burn-in for optional print borders & quartz vintage date stamps.
  */
 object BitmapImageAdapter {
+
+    fun extractOpticalExif(jpegBytes: ByteArray): CapturedExifMetadata {
+        return try {
+            val exif = ExifInterface(ByteArrayInputStream(jpegBytes))
+            CapturedExifMetadata(
+                make = exif.getAttribute(ExifInterface.TAG_MAKE),
+                model = exif.getAttribute(ExifInterface.TAG_MODEL),
+                fNumber = exif.getAttribute(ExifInterface.TAG_F_NUMBER),
+                exposureTime = exif.getAttribute(ExifInterface.TAG_EXPOSURE_TIME),
+                iso = exif.getAttribute(ExifInterface.TAG_ISO_SPEED_RATINGS),
+                focalLength = exif.getAttribute(ExifInterface.TAG_FOCAL_LENGTH),
+                focalLength35mm = exif.getAttribute(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM),
+                whiteBalance = exif.getAttribute(ExifInterface.TAG_WHITE_BALANCE),
+                flash = exif.getAttribute(ExifInterface.TAG_FLASH),
+                dateTimeOriginal = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL),
+                exposureBias = exif.getAttribute(ExifInterface.TAG_EXPOSURE_BIAS_VALUE),
+                gpsLatitude = exif.getAttribute(ExifInterface.TAG_GPS_LATITUDE),
+                gpsLatitudeRef = exif.getAttribute(ExifInterface.TAG_GPS_LATITUDE_REF),
+                gpsLongitude = exif.getAttribute(ExifInterface.TAG_GPS_LONGITUDE),
+                gpsLongitudeRef = exif.getAttribute(ExifInterface.TAG_GPS_LONGITUDE_REF)
+            )
+        } catch (_: Throwable) {
+            CapturedExifMetadata()
+        }
+    }
 
     fun decodeRgbImageFromUri(context: Context, uri: Uri, maxDimension: Int = 256): RgbImage {
         val orientation = context.contentResolver.openInputStream(uri)?.use { stream ->

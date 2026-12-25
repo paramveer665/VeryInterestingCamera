@@ -42,4 +42,29 @@ class OpticalLightAndColorTest {
         val hueDrift = kotlin.math.abs(com.notboringcam.app.color.ColorSpaces.hueDiffDeg(hslIn[0], hslOut[0]))
         assertTrue("Expected hue preserved within 8 deg, got drift=$hueDrift", hueDrift < 8f)
     }
+
+    @Test
+    fun tpdfDitheringIsBoundedAndPreventsOutOfGamut() {
+        val grad = com.notboringcam.app.color.RgbImage.fromGenerator(64, 16) { x, y, out ->
+            val v = x / 63f
+            out[0] = v
+            out[1] = v
+            out[2] = v
+        }
+        val out = com.notboringcam.app.color.CpuBurnInProcessor.process(
+            source = grad,
+            grade = ColorGradeParams(highlightRolloff = 0f),
+            grainSeed = 7.5f
+        )
+        val maxBound = 1.01f / 255f
+        var nonZeroDeltaCount = 0
+        for (i in out.rgb.indices) {
+            val v = out.rgb[i]
+            assertTrue("Expected clamped [0,1], got $v", v in 0f..1f)
+            val diff = kotlin.math.abs(v - grad.rgb[i])
+            assertTrue("Expected TPDF perturbation <= $maxBound, got $diff at idx $i", diff <= maxBound)
+            if (diff > 1e-6f) nonZeroDeltaCount++
+        }
+        assertTrue("Expected TPDF dither to perturb gradient pixels", nonZeroDeltaCount > 100)
+    }
 }

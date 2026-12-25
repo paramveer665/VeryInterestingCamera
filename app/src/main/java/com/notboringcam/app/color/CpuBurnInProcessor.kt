@@ -92,9 +92,13 @@ object CpuBurnInProcessor {
                     b *= mult
                 }
 
-                out[ptr] = r.coerceIn(0f, 1f)
-                out[ptr + 1] = gr.coerceIn(0f, 1f)
-                out[ptr + 2] = b.coerceIn(0f, 1f)
+                // 1-LSB triangular-PDF (TPDF) anti-banding dither before 8-bit quantization
+                val d1 = hashNoise(x.toFloat(), y.toFloat(), grainSeed)
+                val d2 = hashNoise(x + 17.1f, y + 31.7f, grainSeed + 1.9f)
+                val tpdf = (d1 - d2) / 255f
+                out[ptr] = (r + tpdf).coerceIn(0f, 1f)
+                out[ptr + 1] = (gr + tpdf).coerceIn(0f, 1f)
+                out[ptr + 2] = (b + tpdf).coerceIn(0f, 1f)
                 ptr += 3
             }
         }

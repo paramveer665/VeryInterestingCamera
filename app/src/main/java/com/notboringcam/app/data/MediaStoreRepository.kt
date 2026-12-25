@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import com.notboringcam.app.imaging.CapturedExifMetadata
 import com.notboringcam.app.model.CapturedPhotoItem
 import java.io.File
 import java.io.FileOutputStream
@@ -30,12 +31,19 @@ object MediaStoreRepository {
         bitmap: Bitmap,
         presetName: String,
         dateTakenMs: Long = System.currentTimeMillis(),
-        jpegQuality: Int = 95
+        jpegQuality: Int = 95,
+        opticalExif: CapturedExifMetadata? = null,
+        processingNote: String? = null
     ): CapturedPhotoItem {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date(dateTakenMs))
         val safePreset = presetName.replace(Regex("[^A-Za-z0-9]+"), "_").trim('_').ifEmpty { "LOOK" }
         val fileName = "NBCAM_${stamp}_${safePreset}.jpg"
-        val description = "Shot with !Cam · Preset: $presetName"
+        val description = buildString {
+            append("Shot with !Cam · Preset: ").append(presetName)
+            if (!processingNote.isNullOrBlank()) {
+                append(" · ").append(processingNote)
+            }
+        }
 
         val resolver = context.contentResolver
         val values = ContentValues().apply {
@@ -71,13 +79,30 @@ object MediaStoreRepository {
                 }
             } ?: throw IllegalStateException("Could not open MediaStore output stream")
 
-            // Write EXIF preset recipe tag directly into the JPEG header
+            // Write full optical camera EXIF + !Cam preset recipe directly into the JPEG header
             try {
                 resolver.openFileDescriptor(uri, "rw")?.use { pfd ->
                     ExifInterface(pfd.fileDescriptor).apply {
+                        opticalExif?.let { meta ->
+                            meta.make?.let { setAttribute(ExifInterface.TAG_MAKE, it) }
+                            meta.model?.let { setAttribute(ExifInterface.TAG_MODEL, it) }
+                            meta.fNumber?.let { setAttribute(ExifInterface.TAG_F_NUMBER, it) }
+                            meta.exposureTime?.let { setAttribute(ExifInterface.TAG_EXPOSURE_TIME, it) }
+                            meta.iso?.let { setAttribute(ExifInterface.TAG_ISO_SPEED_RATINGS, it) }
+                            meta.focalLength?.let { setAttribute(ExifInterface.TAG_FOCAL_LENGTH, it) }
+                            meta.focalLength35mm?.let { setAttribute(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, it) }
+                            meta.whiteBalance?.let { setAttribute(ExifInterface.TAG_WHITE_BALANCE, it) }
+                            meta.flash?.let { setAttribute(ExifInterface.TAG_FLASH, it) }
+                            meta.dateTimeOriginal?.let { setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, it) }
+                            meta.exposureBias?.let { setAttribute(ExifInterface.TAG_EXPOSURE_BIAS_VALUE, it) }
+                            meta.gpsLatitude?.let { setAttribute(ExifInterface.TAG_GPS_LATITUDE, it) }
+                            meta.gpsLatitudeRef?.let { setAttribute(ExifInterface.TAG_GPS_LATITUDE_REF, it) }
+                            meta.gpsLongitude?.let { setAttribute(ExifInterface.TAG_GPS_LONGITUDE, it) }
+                            meta.gpsLongitudeRef?.let { setAttribute(ExifInterface.TAG_GPS_LONGITUDE_REF, it) }
+                        }
                         setAttribute(ExifInterface.TAG_USER_COMMENT, description)
                         setAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION, description)
-                        setAttribute(ExifInterface.TAG_SOFTWARE, "!Cam NotBoringCamera 1.0")
+                        setAttribute(ExifInterface.TAG_SOFTWARE, "!Cam NotBoringCamera 1.1")
                         saveAttributes()
                     }
                 }
@@ -226,14 +251,17 @@ object MediaStoreRepository {
     fun saveCleanMasterJpeg(
         context: Context,
         bitmap: Bitmap,
-        dateTakenMs: Long = System.currentTimeMillis()
+        dateTakenMs: Long = System.currentTimeMillis(),
+        opticalExif: CapturedExifMetadata? = null
     ): CapturedPhotoItem {
         return saveBurnedInJpeg(
             context = context,
             bitmap = bitmap,
             presetName = "MASTER",
             dateTakenMs = dateTakenMs,
-            jpegQuality = 97
+            jpegQuality = 97,
+            opticalExif = opticalExif,
+            processingNote = "UNGRADED MASTER"
         )
     }
 

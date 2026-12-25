@@ -522,6 +522,10 @@ void main() {
     }
 
     vec3 graded = applyFullGrade(raw, blurAvg, psf, vScreenUv);
+    // 1-LSB triangular-PDF (TPDF) anti-banding dither for smooth 8-bit skies & vignettes
+    float d1 = hashNoise(gl_FragCoord.xy, uGrainSeed);
+    float d2 = hashNoise(gl_FragCoord.xy + vec2(17.1, 31.7), uGrainSeed + 1.9);
+    graded = clamp(graded + vec3((d1 - d2) / 255.0), 0.0, 1.0);
     fragColor = vec4(graded, 1.0);
 }
 """
