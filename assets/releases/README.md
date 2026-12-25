@@ -1,13 +1,7 @@
 # Versioned Release APKs
 
-This directory stores versioned release APKs built automatically by GitHub Actions CI/CD so you can download any release straight from the repository.
+Direct downloads for versioned release builds of **VeryInteresting Camera** (automatically updated by GitHub Actions CI/CD).
 
-Layout:
-```text
-assets/releases/
-└── v<version>/
-    ├── VeryInterestingCamera-v<version>-release.apk
-    └── SHA256SUMS.txt
-```
-
-This index table is regenerated automatically on every CI/release build.
+| Version | APK | Size | SHA-256 (prefix) | Checksums |
+| :--- | :--- | :--- | :--- | :--- |
+| `v1.0.0` | [VeryInterestingCamera-v1.0.0-release.apk](v1.0.0/VeryInterestingCamera-v1.0.0-release.apk) | 11.06 MB | `75e6b97b5d70...` | [SHA256SUMS.txt](v1.0.0/SHA256SUMS.txt) |
