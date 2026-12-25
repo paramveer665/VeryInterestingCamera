@@ -100,6 +100,7 @@ object PresetJsonCodec {
         kvFloat(sb, "tint", g.tint); sb.append(',')
         kvFloat(sb, "vibrance", g.vibrance); sb.append(',')
         kvFloat(sb, "saturation", g.saturation); sb.append(',')
+        kvFloat(sb, "skinProtection", g.skinProtection); sb.append(',')
         kvBool(sb, "monochrome", g.monochrome); sb.append(',')
         sb.append("\"splitTone\":{")
         kvFloat(sb, "shadowHueDeg", g.splitTone.shadowHueDeg); sb.append(',')
@@ -166,6 +167,7 @@ object PresetJsonCodec {
             tint = gm.float("tint", 0f),
             vibrance = gm.float("vibrance", 0f),
             saturation = gm.float("saturation", 0f),
+            skinProtection = gm.float("skinProtection", 0.35f),
             monochrome = gm["monochrome"] as? Boolean ?: false,
             splitTone = SplitToneParams(
                 shadowHueDeg = stm.float("shadowHueDeg", 210f),

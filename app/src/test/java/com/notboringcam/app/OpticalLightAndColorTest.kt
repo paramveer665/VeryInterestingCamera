@@ -45,7 +45,7 @@ class OpticalLightAndColorTest {
 
     @Test
     fun tpdfDitheringIsBoundedAndPreventsOutOfGamut() {
-        val grad = com.notboringcam.app.color.RgbImage.fromGenerator(64, 16) { x, y, out ->
+        val grad = com.notboringcam.app.color.RgbImage.fromGenerator(64, 16) { x, _, out ->
             val v = x / 63f
             out[0] = v
             out[1] = v
@@ -66,5 +66,64 @@ class OpticalLightAndColorTest {
             if (diff > 1e-6f) nonZeroDeltaCount++
         }
         assertTrue("Expected TPDF dither to perturb gradient pixels", nonZeroDeltaCount > 100)
+    }
+
+    @Test
+    fun skinProtectionModeratesSkinShiftsWhilePreservingBlueSky() {
+        val aggressiveBands = com.notboringcam.app.model.HslBandAdjustment.neutralList().toMutableList().apply {
+            this[0] = com.notboringcam.app.model.HslBandAdjustment(hueShiftDeg = -22f, saturation = 0.65f)
+            this[1] = com.notboringcam.app.model.HslBandAdjustment(hueShiftDeg = -22f, saturation = 0.65f)
+            this[5] = com.notboringcam.app.model.HslBandAdjustment(hueShiftDeg = 18f, saturation = 0.55f)
+        }
+        val unprotected = ColorGradeParams(
+            highlightRolloff = 0f,
+            saturation = 0.45f,
+            hslBands = aggressiveBands,
+            skinProtection = 0f
+        )
+        val protected = unprotected.copy(skinProtection = 0.85f)
+
+        val skin = floatArrayOf(0.76f, 0.56f, 0.45f)
+        val sky = floatArrayOf(0.22f, 0.50f, 0.86f)
+        val outUnp = FloatArray(3)
+        val outPro = FloatArray(3)
+
+        fun dist(a: FloatArray, b: FloatArray): Float {
+            val dr = a[0] - b[0]; val dg = a[1] - b[1]; val db = a[2] - b[2]
+            return kotlin.math.sqrt(dr * dr + dg * dg + db * db)
+        }
+
+        Lut3DGenerator.applyColorGradePixel(skin[0], skin[1], skin[2], unprotected, outUnp)
+        Lut3DGenerator.applyColorGradePixel(skin[0], skin[1], skin[2], protected, outPro)
+        val driftUnp = dist(skin, outUnp)
+        val driftPro = dist(skin, outPro)
+        assertTrue("Expected skin guard to reduce skin drift ($driftPro vs $driftUnp)", driftPro < driftUnp * 0.65f)
+
+        Lut3DGenerator.applyColorGradePixel(sky[0], sky[1], sky[2], unprotected, outUnp)
+        Lut3DGenerator.applyColorGradePixel(sky[0], sky[1], sky[2], protected, outPro)
+        val skyDiff = dist(outUnp, outPro)
+        assertEquals("Expected blue sky shift unaffected by skin protection", 0f, skyDiff, 0.0005f)
+    }
+
+    @Test
+    fun calibratedLutMaintainsNeutralDiagonalMonotonicity() {
+        val before = com.notboringcam.app.color.CpuBurnInProcessor.generateCalibrationScene(96, 72)
+        val after = com.notboringcam.app.color.CpuBurnInProcessor.process(
+            source = before,
+            grade = ColorGradeParams(contrast = 0.35f, fade = 0.06f, temperature = 0.25f)
+        )
+        val res = com.notboringcam.app.color.BeforeAfterLutCalibrator.calibrate(before, after, lutSize = 17)
+        val lut = com.notboringcam.app.color.Lut3D(res.lutSize, res.lut3DData, "test")
+        val prev = FloatArray(3)
+        val cur = FloatArray(3)
+        lut.sampleTrilinear(0f, 0f, 0f, prev)
+        for (i in 1 until 17) {
+            val t = i / 16f
+            lut.sampleTrilinear(t, t, t, cur)
+            for (c in 0..2) {
+                assertTrue("Expected monotonic neutral channel $c at t=$t (${cur[c]} < ${prev[c]})", cur[c] + 1e-5f >= prev[c])
+            }
+            cur.copyInto(prev)
+        }
     }
 }

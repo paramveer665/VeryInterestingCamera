@@ -34,6 +34,7 @@ uniform float uTemperature;
 uniform float uTint;
 uniform float uVibrance;
 uniform float uSaturation;
+uniform float uSkinProtection;
 uniform int uMonochrome;
 
 uniform float uShadowHueDeg;
@@ -195,7 +196,16 @@ float cosWeight(float hueDeg, float centerDeg, float halfWidthDeg) {
     return 0.5 + 0.5 * cos((dist / halfWidthDeg) * PI);
 }
 
-vec3 applyHslBands(vec3 c) {
+float computeSkinMask(vec3 c) {
+    vec3 hsl = rgbToHsl(c);
+    float hueDist = hueDiffAbs(hsl.x, 26.0);
+    float hueW = 1.0 - smoothstep(8.0, 20.0, hueDist);
+    float satIn = smoothstep(0.08, 0.20, hsl.y) * (1.0 - smoothstep(0.60, 0.78, hsl.y));
+    float lumIn = smoothstep(0.16, 0.30, hsl.z) * (1.0 - smoothstep(0.76, 0.92, hsl.z));
+    return clamp(hueW * satIn * lumIn, 0.0, 1.0);
+}
+
+vec3 applyHslBands(vec3 c, float skinGuard) {
     vec3 hsl = rgbToHsl(c);
     if (hsl.y <= 0.04) return c;
 
@@ -232,7 +242,7 @@ vec3 applyHslBands(vec3 c) {
     }
     if (tw <= 0.0001) return c;
 
-    float strength = smoothstep(0.04, 0.22, hsl.y);
+    float strength = smoothstep(0.04, 0.22, hsl.y) * skinGuard;
     float newH = mod(hsl.x + dh * strength + 360.0, 360.0);
     float newS = clamp(hsl.y * (1.0 + ds * strength * 0.85), 0.0, 1.0);
     float newL = clamp(hsl.z + dl * strength * 0.22, 0.0, 1.0);
@@ -286,9 +296,13 @@ vec3 applyFullGrade(vec3 srcColor, vec3 localBlurAvg, vec3 opticalPsfLinear, vec
     // 3. Parametric tone curve & matte fade
     c = vec3(evalToneChannel(c.r), evalToneChannel(c.g), evalToneChannel(c.b));
 
-    // 4. 8-band HSL (skip for monochrome)
+    // 4. 8-band HSL with skin-tone protection guard (skip for monochrome)
+    float skinGuard = 1.0;
     if (uMonochrome == 0) {
-        c = applyHslBands(c);
+        if (uSkinProtection > 0.001) {
+            skinGuard = 1.0 - computeSkinMask(c) * uSkinProtection * 0.72;
+        }
+        c = applyHslBands(c, skinGuard);
     }
 
     // 5. Vibrance, Saturation & Monochrome silver emulsion
@@ -301,7 +315,8 @@ vec3 applyFullGrade(vec3 srcColor, vec3 localBlurAvg, vec3 opticalPsfLinear, vec
         float minC = min(c.r, min(c.g, c.b));
         float satNow = maxC - minC;
         float vibScale = uVibrance * (1.0 - satNow) * 0.85;
-        float satFactor = clamp(1.0 + uSaturation + vibScale, 0.0, 2.2);
+        float rawSatFactor = clamp(1.0 + uSaturation + vibScale, 0.0, 2.2);
+        float satFactor = clamp(1.0 + (rawSatFactor - 1.0) * skinGuard, 0.0, 2.2);
         c = clamp(vec3(lum) + (c - vec3(lum)) * satFactor, 0.0, 1.0);
     }
 
@@ -587,6 +602,7 @@ class GradeUniformBinder(private val program: Int) {
     private val uTint = GLES30.glGetUniformLocation(program, "uTint")
     private val uVibrance = GLES30.glGetUniformLocation(program, "uVibrance")
     private val uSaturation = GLES30.glGetUniformLocation(program, "uSaturation")
+    private val uSkinProtection = GLES30.glGetUniformLocation(program, "uSkinProtection")
     private val uMonochrome = GLES30.glGetUniformLocation(program, "uMonochrome")
 
     private val uShadowHueDeg = GLES30.glGetUniformLocation(program, "uShadowHueDeg")
@@ -647,6 +663,7 @@ class GradeUniformBinder(private val program: Int) {
         GLES30.glUniform1f(uTint, g.tint)
         GLES30.glUniform1f(uVibrance, g.vibrance)
         GLES30.glUniform1f(uSaturation, g.saturation)
+        GLES30.glUniform1f(uSkinProtection, g.skinProtection)
         GLES30.glUniform1i(uMonochrome, if (g.monochrome) 1 else 0)
 
         GLES30.glUniform1f(uShadowHueDeg, g.splitTone.shadowHueDeg)

@@ -58,7 +58,12 @@ object Lut3DGenerator {
         gr = ToneCurveEvaluator.evaluateParametricTone(gr, g)
         b = ToneCurveEvaluator.evaluateParametricTone(b, g)
 
-        // 4. 8-band selective HSL adjustments
+        // 4. 8-band selective HSL adjustments with skin-tone protection guard
+        val skinGuard = if (g.skinProtection > 0.001f && !g.monochrome) {
+            1f - computeSkinMask(r, gr, b) * g.skinProtection * 0.72f
+        } else {
+            1f
+        }
         val hasHsl = g.hslBands.any { it.hueShiftDeg != 0f || it.saturation != 0f || it.luminance != 0f }
         if (hasHsl && !g.monochrome) {
             val hsl = FloatArray(3)
@@ -81,7 +86,7 @@ object Lut3DGenerator {
                     }
                 }
                 if (totalW > 0f) {
-                    val strength = ColorSpaces.smoothstep(0.04f, 0.22f, hsl[1])
+                    val strength = ColorSpaces.smoothstep(0.04f, 0.22f, hsl[1]) * skinGuard
                     val newH = ((hsl[0] + dh * strength) % 360f + 360f) % 360f
                     val newS = (hsl[1] * (1f + ds * strength * 0.85f)).coerceIn(0f, 1f)
                     val newL = (hsl[2] + dl * strength * 0.22f).coerceIn(0f, 1f)
@@ -108,7 +113,8 @@ object Lut3DGenerator {
             val minC = minOf(r, gr, b)
             val satNow = maxC - minC
             val vibScale = g.vibrance * (1f - satNow) * 0.85f
-            val satFactor = (1f + g.saturation + vibScale).coerceIn(0f, 2.2f)
+            val rawSatFactor = (1f + g.saturation + vibScale).coerceIn(0f, 2.2f)
+            val satFactor = (1f + (rawSatFactor - 1f) * skinGuard).coerceIn(0f, 2.2f)
             r = (lum + (r - lum) * satFactor).coerceIn(0f, 1f)
             gr = (lum + (gr - lum) * satFactor).coerceIn(0f, 1f)
             b = (lum + (b - lum) * satFactor).coerceIn(0f, 1f)
@@ -160,5 +166,21 @@ object Lut3DGenerator {
             }
         }
         return Lut3D(size, data, title)
+    }
+
+    /**
+     * Smooth elliptical skin-tone mask centered at 26 deg HSL hue
+     * (hue ~8..46 deg, saturation ~0.12..0.72, lightness ~0.20..0.88).
+     */
+    internal fun computeSkinMask(r: Float, g: Float, b: Float): Float {
+        val hsl = FloatArray(3)
+        ColorSpaces.rgbToHsl(r, g, b, hsl)
+        val hueDist = kotlin.math.abs(ColorSpaces.hueDiffDeg(hsl[0], 26f))
+        val hueW = 1f - ColorSpaces.smoothstep(8f, 20f, hueDist)
+        val satIn = ColorSpaces.smoothstep(0.08f, 0.20f, hsl[1]) *
+            (1f - ColorSpaces.smoothstep(0.60f, 0.78f, hsl[1]))
+        val lumIn = ColorSpaces.smoothstep(0.16f, 0.30f, hsl[2]) *
+            (1f - ColorSpaces.smoothstep(0.76f, 0.92f, hsl[2]))
+        return (hueW * satIn * lumIn).coerceIn(0f, 1f)
     }
 }

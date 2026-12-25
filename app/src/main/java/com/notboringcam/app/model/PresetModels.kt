@@ -143,6 +143,7 @@ data class ColorGradeParams(
     val tint: Float = 0f,
     val vibrance: Float = 0f,
     val saturation: Float = 0f,
+    val skinProtection: Float = 0.35f,
     val monochrome: Boolean = false,
     // Split tone
     val splitTone: SplitToneParams = SplitToneParams(),
@@ -175,6 +176,7 @@ data class ColorGradeParams(
             tint = tint.coerceIn(-1f, 1f),
             vibrance = vibrance.coerceIn(-1f, 1f),
             saturation = saturation.coerceIn(-1f, 1f),
+            skinProtection = skinProtection.coerceIn(0f, 1f),
             splitTone = splitTone.clamped(),
             hslBands = bands,
             grainAmount = grainAmount.coerceIn(0f, 1f),

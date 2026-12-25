@@ -337,6 +337,7 @@ fun PresetLabScreen(
                     HardwareSlider("TINT (G↔M)", g.tint, -1f..1f, { v -> onUpdateGrade { it.copy(tint = v) } }, onTick = onTick)
                     HardwareSlider("VIBRANCE", g.vibrance, -1f..1f, { v -> onUpdateGrade { it.copy(vibrance = v) } }, onTick = onTick)
                     HardwareSlider("SATURATION", g.saturation, -1f..1f, { v -> onUpdateGrade { it.copy(saturation = v) } }, onTick = onTick)
+                    HardwareSlider("SKIN PROTECT", g.skinProtection, 0f..1f, { v -> onUpdateGrade { it.copy(skinProtection = v) } }, formatValue = { "${(it * 100).toInt()}%" }, onTick = onTick)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

@@ -43,6 +43,8 @@ object MultiPhotoTasteExtractor {
         val grainAmount: Float,
         val vignette: Float,
         val halation: Float,
+        val highlightRolloff: Float,
+        val bloom: Float,
         val hslHueSum: FloatArray,
         val hslSatSum: FloatArray,
         val hslLumSum: FloatArray,
@@ -124,6 +126,8 @@ object MultiPhotoTasteExtractor {
         val avgGrain = robustMean(statsList.map { it.grainAmount }).coerceIn(0f, 0.85f)
         val avgVignette = robustMean(statsList.map { it.vignette }).coerceIn(0f, 0.75f)
         val avgHalation = robustMean(statsList.map { it.halation }).coerceIn(0f, 0.75f)
+        val avgRolloff = robustMean(statsList.map { it.highlightRolloff }).coerceIn(0.15f, 0.80f)
+        val avgBloom = robustMean(statsList.map { it.bloom }).coerceIn(0f, 0.35f)
         val clarityEst = (avgContrast * 0.42f - avgFade * 0.65f).coerceIn(-0.4f, 0.55f)
 
         val grade = ColorGradeParams(
@@ -134,6 +138,7 @@ object MultiPhotoTasteExtractor {
             whites = avgWhites,
             blacks = avgBlacks,
             fade = avgFade,
+            highlightRolloff = avgRolloff,
             temperature = avgTemp,
             tint = avgTint,
             vibrance = avgVib,
@@ -144,6 +149,7 @@ object MultiPhotoTasteExtractor {
             grainAmount = avgGrain,
             grainSize = if (avgGrain > 0.35f) 1.2f else 0.95f,
             halation = avgHalation,
+            bloom = avgBloom,
             vignette = avgVignette,
             clarity = clarityEst,
             lutStrength = 0f // Pure parametric grade by default so every knob in Preset Lab stays live!
@@ -265,7 +271,9 @@ object MultiPhotoTasteExtractor {
         val p15 = percentile(sortedLuma, 0.15f)
         val p50 = percentile(sortedLuma, 0.50f)
         val p85 = percentile(sortedLuma, 0.85f)
+        val p90 = percentile(sortedLuma, 0.90f)
         val p95 = percentile(sortedLuma, 0.95f)
+        val p99 = percentile(sortedLuma, 0.99f)
 
         val sortedChroma = chromas.toFloatArray().also { it.sort() }
         val meanChroma = if (sortedChroma.isNotEmpty()) sortedChroma.average().toFloat() else 0f
@@ -281,6 +289,21 @@ object MultiPhotoTasteExtractor {
         val whites = ((p95 - 0.90f) * 2.5f).coerceIn(-0.5f, 0.5f)
         val shadows = (((p15 - fade) - 0.20f) * 1.8f).coerceIn(-0.6f, 0.6f)
         val highlights = ((p85 - 0.78f) * 1.8f).coerceIn(-0.6f, 0.6f)
+
+        // Upper-tail highlight shoulder estimator for filmic roll-off & subtle Pro-Mist bloom
+        val upperSpan = (p99 - p90).coerceAtLeast(0.001f)
+        val midSpan = (p90 - p50).coerceAtLeast(0.05f)
+        val tailRatio = upperSpan / midSpan
+        val highlightRolloff = if (tailRatio < 0.28f && p99 < 0.985f) {
+            (0.42f + (0.28f - tailRatio) * 1.4f).coerceIn(0.42f, 0.72f)
+        } else {
+            (0.22f + (0.45f - tailRatio.coerceIn(0f, 0.45f)) * 0.45f).coerceIn(0.22f, 0.46f)
+        }
+        val bloomEst = if (!isMono && highlightRolloff >= 0.48f && fade > 0.04f) {
+            ((highlightRolloff - 0.42f) * 0.7f + fade * 0.6f).coerceIn(0f, 0.28f)
+        } else {
+            0f
+        }
 
         // Soft-clamped Gray-World + luminance^2 Shades-of-Gray white-balance estimator
         val clampedA = (clampedASum / totalPixels).toFloat()
@@ -386,6 +409,8 @@ object MultiPhotoTasteExtractor {
             grainAmount = grainAmount,
             vignette = vignette,
             halation = halation,
+            highlightRolloff = highlightRolloff,
+            bloom = bloomEst,
             hslHueSum = hslHueSum,
             hslSatSum = hslSatSum,
             hslLumSum = hslLumSum,
@@ -681,6 +706,7 @@ object MultiPhotoTasteExtractor {
             else if (grade.saturation > 0.16f || grade.vibrance > 0.22f) tags.add("VIVID COLOR")
         }
         if (grade.fade > 0.06f) tags.add("FADED BLACKS")
+        if (grade.highlightRolloff >= 0.48f) tags.add("FILMIC ROLLOFF")
         if (grade.contrast > 0.18f) tags.add("HIGH CONTRAST")
         else if (grade.contrast < -0.15f) tags.add("SOFT CONTRAST")
         if (grade.splitTone.shadowStrength > 0.18f) {

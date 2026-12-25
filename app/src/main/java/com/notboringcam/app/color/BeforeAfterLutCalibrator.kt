@@ -242,6 +242,30 @@ object BeforeAfterLutCalibrator {
             finalData[idx] = (baseLut[idx] + curDelta[idx]).coerceIn(0f, 1f)
         }
 
+        // Softly anchor unobserved extreme neutral corners to prevent extrapolation spikes
+        if (resWeight[0] < 0.2f) {
+            for (c in 0..2) {
+                finalData[c] = ColorSpaces.lerp(finalData[c], 0f, 0.35f)
+            }
+        }
+        val whiteNode = nodeCount - 1
+        if (resWeight[whiteNode] < 0.2f) {
+            val wBase = whiteNode * 3
+            for (c in 0..2) {
+                finalData[wBase + c] = ColorSpaces.lerp(finalData[wBase + c], 1f, 0.35f)
+            }
+        }
+        // Enforce channel-wise monotonicity along the neutral gray diagonal (i, i, i)
+        for (di in 1 until lutSize) {
+            val prevBase = ((di - 1) * s2 + (di - 1) * lutSize + (di - 1)) * 3
+            val curBase = (di * s2 + di * lutSize + di) * 3
+            for (c in 0..2) {
+                if (finalData[curBase + c] < finalData[prevBase + c]) {
+                    finalData[curBase + c] = finalData[prevBase + c]
+                }
+            }
+        }
+
         val cleanName = presetName.trim().ifEmpty { "Matched LUT" }
         val lut = Lut3D(lutSize, finalData, cleanName)
 

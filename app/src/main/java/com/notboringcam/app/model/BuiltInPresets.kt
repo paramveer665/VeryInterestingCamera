@@ -48,6 +48,7 @@ object BuiltInPresets {
             tint = 0.01f,
             vibrance = 0.12f,
             saturation = 0.02f,
+            skinProtection = 0.35f,
             grainAmount = 0.06f,
             grainSize = 0.9f,
             vignette = 0.12f,
@@ -82,6 +83,7 @@ object BuiltInPresets {
             tint = 0.06f,
             vibrance = 0.20f,
             saturation = 0.08f,
+            skinProtection = 0.50f,
             splitTone = SplitToneParams(
                 shadowHueDeg = 198f,
                 shadowStrength = 0.16f,
@@ -131,6 +133,7 @@ object BuiltInPresets {
             tint = 0.08f,
             vibrance = 0.08f,
             saturation = -0.10f,
+            skinProtection = 0.65f,
             splitTone = SplitToneParams(
                 shadowHueDeg = 165f,
                 shadowStrength = 0.10f,
@@ -180,6 +183,7 @@ object BuiltInPresets {
             tint = 0.04f,
             vibrance = 0.22f,
             saturation = 0.04f,
+            skinProtection = 0.40f,
             splitTone = SplitToneParams(
                 shadowHueDeg = 192f,
                 shadowStrength = 0.38f,
@@ -229,6 +233,7 @@ object BuiltInPresets {
             tint = -0.04f,
             vibrance = -0.08f,
             saturation = -0.26f,
+            skinProtection = 0.30f,
             splitTone = SplitToneParams(
                 shadowHueDeg = 212f,
                 shadowStrength = 0.20f,
@@ -274,6 +279,7 @@ object BuiltInPresets {
             highlightRolloff = 0.40f,
             monochrome = true,
             saturation = -1f,
+            skinProtection = 0.0f,
             grainAmount = 0.42f,
             grainSize = 1.35f,
             halation = 0.12f,
@@ -309,6 +315,7 @@ object BuiltInPresets {
             tint = -0.12f,
             vibrance = -0.10f,
             saturation = -0.18f,
+            skinProtection = 0.45f,
             splitTone = SplitToneParams(
                 shadowHueDeg = 148f,
                 shadowStrength = 0.24f,
@@ -357,6 +364,7 @@ object BuiltInPresets {
             tint = 0.04f,
             vibrance = 0.28f,
             saturation = 0.22f,
+            skinProtection = 0.25f,
             splitTone = SplitToneParams(
                 shadowHueDeg = 230f,
                 shadowStrength = 0.14f,
