@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   release:
-    name: Build, Archive & Publish Release APK
+    name: Build, Archive, OTA Publish & GitHub Release
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -30,21 +30,59 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Resolve release version
+      - name: Resolve release version & monotonic versionCode
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
         run: |
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            VERSION="${GITHUB_REF_NAME#v}"
-          elif [ -n "${{ inputs.version }}" ]; then
-            VERSION="${{ inputs.version }}"
-          else
-            VERSION=$(grep -oP 'APP_VERSION_NAME.*\?:\s*"\K[^"]+' app/build.gradle.kts || echo "1.0.0")
-          fi
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "APP_VERSION_NAME=$VERSION" >> "$GITHUB_ENV"
-          if [ -n "${{ inputs.version_code }}" ]; then
-            echo "APP_VERSION_CODE=${{ inputs.version_code }}" >> "$GITHUB_ENV"
-          fi
-          echo "Resolved release version: v$VERSION"
+          DEFAULT_BRANCH=$(git remote show origin | awk '/HEAD branch/ {print $NF}')
+          export DEFAULT_BRANCH
+          python3 - <<'PY'
+          import json, os, re, subprocess
+
+          ref = os.environ.get("GITHUB_REF", "")
+          ref_name = os.environ.get("GITHUB_REF_NAME", "")
+          inp_ver = os.environ.get("INPUT_VERSION", "").strip()
+          inp_code = os.environ.get("INPUT_VERSION_CODE", "").strip()
+          default_branch = os.environ.get("DEFAULT_BRANCH", "main")
+
+          if ref.startswith("refs/tags/v"):
+              version = ref_name[1:]
+          elif inp_ver:
+              version = inp_ver
+          else:
+              gradle = open("app/build.gradle.kts", encoding="utf-8").read()
+              m = re.search(r'APP_VERSION_NAME.*\?:\s*"([^"]+)"', gradle)
+              version = m.group(1) if m else "1.0.0"
+
+          prev = 1
+          try:
+              raw = subprocess.check_output(
+                  ["git", "show", f"origin/{default_branch}:assets/releases/latest.json"],
+                  stderr=subprocess.DEVNULL,
+                  text=True,
+              )
+              prev = int(json.loads(raw).get("versionCode", 1))
+          except Exception:
+              if os.path.isfile("assets/releases/latest.json"):
+                  try:
+                      prev = int(json.load(open("assets/releases/latest.json", encoding="utf-8")).get("versionCode", 1))
+                  except Exception:
+                      prev = 1
+
+          if inp_code.isdigit():
+              next_code = int(inp_code)
+          else:
+              run_num = int(os.environ.get("GITHUB_RUN_NUMBER", "1"))
+              next_code = max(prev + 1, run_num)
+
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write(f"DEFAULT_BRANCH={default_branch}\n")
+              env.write(f"VERSION={version}\n")
+              env.write(f"APP_VERSION_NAME={version}\n")
+              env.write(f"APP_VERSION_CODE={next_code}\n")
+          print(f"Resolved release: v{version} (versionCode={next_code}, branch={default_branch})")
+          PY
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -74,33 +112,81 @@ jobs:
             echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
             echo "Release signing enabled with repository keystore."
           else
-            echo "KEYSTORE_BASE64 not set; release APK will be signed with debug keystore for direct install."
+            echo "KEYSTORE_BASE64 not set; release APK will use cached debug keystore for in-place OTA upgrades."
           fi
+
+      - name: Persist consistent debug keystore for OTA updates
+        if: env.KEYSTORE_FILE == ''
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: android-ota-debug-keystore-v1
 
       - name: Run unit tests & build APKs
         run: ./gradlew testDebugUnitTest assembleDebug assembleRelease --stacktrace
 
-      - name: Archive versioned Release APK into assets/releases
+      - name: Archive versioned Release APK & publish OTA manifest
         run: |
           set -e
-          TMP_STAGE=$(mktemp -d)
-          cp app/build/outputs/apk/release/app-release.apk "$TMP_STAGE/VeryInterestingCamera-v${VERSION}-release.apk"
-          (cd "$TMP_STAGE" && sha256sum "VeryInterestingCamera-v${VERSION}-release.apk" > SHA256SUMS.txt)
+          COMMIT_SHA=$(git rev-parse --short=7 HEAD)
+          BUILT_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          RELEASE_NOTES=$(git log -1 --pretty=%s)
 
-          DEFAULT_BRANCH=$(git remote show origin | awk '/HEAD branch/ {print $NF}')
+          TMP_STAGE=$(mktemp -d)
+          APK_NAME="VeryInterestingCamera-v${VERSION}-release.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$TMP_STAGE/$APK_NAME"
+          (cd "$TMP_STAGE" && sha256sum "$APK_NAME" > SHA256SUMS.txt)
+
           git fetch origin "$DEFAULT_BRANCH"
           git checkout -B "$DEFAULT_BRANCH" "origin/$DEFAULT_BRANCH"
 
           DEST="assets/releases/v${VERSION}"
+          APK_PATH="${DEST}/${APK_NAME}"
           mkdir -p "$DEST"
-          cp "$TMP_STAGE/VeryInterestingCamera-v${VERSION}-release.apk" "$DEST/"
+          cp "$TMP_STAGE/$APK_NAME" "$DEST/"
           cp "$TMP_STAGE/SHA256SUMS.txt" "$DEST/"
           rm -rf "$TMP_STAGE"
 
+          export DEST APK_NAME APK_PATH COMMIT_SHA BUILT_AT RELEASE_NOTES
+          python3 - <<'PY'
+          import json, os
+
+          apk_path = os.environ["APK_PATH"]
+          dest = os.environ["DEST"]
+          sha_line = open(os.path.join(dest, "SHA256SUMS.txt"), encoding="utf-8").read().strip()
+          sha256 = sha_line.split()[0]
+          size_bytes = os.path.getsize(apk_path)
+          branch = os.environ["DEFAULT_BRANCH"]
+          version = os.environ["VERSION"]
+          version_code = int(os.environ["APP_VERSION_CODE"])
+
+          manifest = {
+              "versionCode": version_code,
+              "versionName": version,
+              "channel": "release",
+              "commitSha": os.environ["COMMIT_SHA"],
+              "builtAtUtc": os.environ["BUILT_AT"],
+              "branch": branch,
+              "apkPath": apk_path,
+              "apkUrl": f"https://raw.githubusercontent.com/paramveer665/VeryInterestingCamera/{branch}/{apk_path}",
+              "sha256": sha256,
+              "sizeBytes": size_bytes,
+              "releaseNotes": os.environ["RELEASE_NOTES"],
+          }
+          with open("assets/releases/latest.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+          print(json.dumps(manifest, indent=2))
+          PY
+
+          SHA_PREFIX=$(cut -d' ' -f1 "$DEST/SHA256SUMS.txt" | cut -c1-12)
           {
-            echo "# Versioned Release APKs"
+            echo "# Versioned Release APKs & Live OTA Feed"
             echo ""
-            echo "Direct downloads for versioned release builds of **VeryInteresting Camera** (automatically updated by GitHub Actions CI/CD)."
+            echo "Direct downloads and Over-The-Air (OTA) update feed for **VeryInteresting Camera** (automatically updated by GitHub Actions CI/CD)."
+            echo ""
+            echo "- **Latest OTA Build**: \`v${VERSION}\` (build \`${APP_VERSION_CODE}\`, commit \`${COMMIT_SHA}\`, SHA-256 \`${SHA_PREFIX}...\`)"
+            echo "- **OTA Manifest Endpoint**: [\`latest.json\`](latest.json)"
             echo ""
             echo "| Version | APK | Size | SHA-256 (prefix) | Checksums |"
             echo "| :--- | :--- | :--- | :--- | :--- |"
@@ -121,7 +207,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "No changes to assets/releases/ to commit."
           else
-            git commit -m "chore(release): publish VeryInterestingCamera v${VERSION} release APK to assets [skip ci]"
+            git commit -m "chore(ota): publish VeryInterestingCamera v${VERSION} build ${APP_VERSION_CODE} [skip ci]"
             git push origin "HEAD:${DEFAULT_BRANCH}"
           fi
 

@@ -102,7 +102,8 @@ fun CameraScreen(
     onShutterClick: () -> Unit,
     onOpenTasteMatch: () -> Unit,
     onOpenPresetLab: () -> Unit,
-    onOpenFilmRoll: () -> Unit
+    onOpenFilmRoll: () -> Unit,
+    onOpenOtaUpdate: () -> Unit
 ) {
     var focusPoint by remember { mutableStateOf<Offset?>(null) }
 
@@ -271,6 +272,13 @@ fun CameraScreen(
                 ledColor = ViColors.DangerRed,
                 compact = true,
                 onClick = onToggleZebra
+            )
+            PhysicalToggleButton(
+                label = if (state.availableUpdate != null) "OTA!" else "OTA",
+                active = state.availableUpdate != null || state.isDownloadingUpdate,
+                ledColor = ViColors.AmberLed,
+                compact = true,
+                onClick = onOpenOtaUpdate
             )
         }
 

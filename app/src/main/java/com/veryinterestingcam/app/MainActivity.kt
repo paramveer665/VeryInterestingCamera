@@ -29,9 +29,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -59,7 +62,9 @@ import com.veryinterestingcam.app.ui.screens.PresetLabScreen
 import com.veryinterestingcam.app.ui.screens.TasteMatcherScreen
 import com.veryinterestingcam.app.ui.theme.ViColors
 import com.veryinterestingcam.app.ui.theme.VeryInterestingCameraTheme
+import com.veryinterestingcam.app.update.OtaUpdateInstaller
 import kotlinx.coroutines.delay
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
 
@@ -297,6 +302,10 @@ class MainActivity : ComponentActivity() {
                                     onOpenFilmRoll = {
                                         feedbackEngine.playToggleClack()
                                         viewModel.navigate(AppScreen.FILM_ROLL)
+                                    },
+                                    onOpenOtaUpdate = {
+                                        feedbackEngine.playToggleClack()
+                                        viewModel.openUpdateDialog()
                                     }
                                 )
                             }
@@ -420,6 +429,135 @@ class MainActivity : ComponentActivity() {
                                     .padding(horizontal = 12.dp, vertical = 7.dp)
                             )
                         }
+                    }
+
+                    if (state.showUpdateDialog) {
+                        val manifest = state.availableUpdate
+                        val hasVerifiedApk = manifest != null && state.downloadedApkFile?.isFile == true
+                        AlertDialog(
+                            onDismissRequest = { if (!state.isDownloadingUpdate) viewModel.dismissUpdateDialog() },
+                            containerColor = ViColors.DeckAnodized,
+                            title = {
+                                Text(
+                                    text = "OVER-THE-AIR UPDATE",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 14.sp,
+                                    color = ViColors.CeramicWhite
+                                )
+                            },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "INSTALLED: v${state.installedVersionName} · BUILD ${state.installedVersionCode}",
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 10.sp,
+                                        color = ViColors.AluminumMuted
+                                    )
+                                    if (manifest != null) {
+                                        val sizeMb = manifest.sizeBytes / 1048576.0
+                                        Text(
+                                            text = String.format(
+                                                Locale.US,
+                                                "AVAILABLE: v%s · BUILD %d (%s · %.2f MB)",
+                                                manifest.versionName,
+                                                manifest.versionCode,
+                                                manifest.commitSha.ifBlank { manifest.channel },
+                                                sizeMb
+                                            ),
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.5.sp,
+                                            color = ViColors.AmberLed
+                                        )
+                                        if (manifest.releaseNotes.isNotBlank()) {
+                                            Text(
+                                                text = manifest.releaseNotes,
+                                                fontSize = 12.sp,
+                                                color = ViColors.CeramicWhite
+                                            )
+                                        }
+                                        Text(
+                                            text = "SHA-256: ${manifest.sha256.take(16)}...",
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 9.5.sp,
+                                            color = ViColors.ReadySage
+                                        )
+                                    }
+                                    if (state.isDownloadingUpdate) {
+                                        LinearProgressIndicator(
+                                            progress = { state.updateDownloadProgress.coerceIn(0f, 1f) },
+                                            color = ViColors.SignalOrange,
+                                            trackColor = ViColors.InsetWell,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                    state.updateStatusNote?.let { note ->
+                                        Text(
+                                            text = note,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 10.sp,
+                                            color = if (note.startsWith("Update failed") || note.startsWith("Unable")) {
+                                                ViColors.DangerRed
+                                            } else {
+                                                ViColors.AluminumMuted
+                                            }
+                                        )
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                if (manifest != null) {
+                                    TextButton(
+                                        enabled = !state.isDownloadingUpdate,
+                                        onClick = {
+                                            if (!OtaUpdateInstaller.canInstallPackages(context)) {
+                                                viewModel.setUpdateStatusNote("Enable 'Install unknown apps', then tap again.")
+                                                OtaUpdateInstaller.openUnknownSourcesSettings(context)
+                                            } else {
+                                                viewModel.downloadAndInstallOta { apkFile ->
+                                                    OtaUpdateInstaller.launchApkInstaller(context, apkFile)
+                                                }
+                                            }
+                                        }
+                                    ) {
+                                        Text(
+                                            text = if (hasVerifiedApk) "INSTALL NOW" else "DOWNLOAD & INSTALL",
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 10.5.sp,
+                                            color = ViColors.SignalOrange
+                                        )
+                                    }
+                                } else {
+                                    TextButton(
+                                        enabled = !state.isCheckingUpdate,
+                                        onClick = { viewModel.checkForOtaUpdate(silent = false) }
+                                    ) {
+                                        Text(
+                                            text = if (state.isCheckingUpdate) "CHECKING..." else "CHECK",
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.5.sp,
+                                            color = ViColors.AmberLed
+                                        )
+                                    }
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(
+                                    enabled = !state.isDownloadingUpdate,
+                                    onClick = { viewModel.dismissUpdateDialog() }
+                                ) {
+                                    Text(
+                                        text = "CLOSE",
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 10.5.sp,
+                                        color = ViColors.CeramicWhite
+                                    )
+                                }
+                            }
+                        )
                     }
                 }
             }

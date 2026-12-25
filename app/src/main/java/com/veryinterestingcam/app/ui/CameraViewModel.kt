@@ -26,6 +26,10 @@ import com.veryinterestingcam.app.model.FrameStyle
 import com.veryinterestingcam.app.model.GridMode
 import com.veryinterestingcam.app.model.PresetSource
 import com.veryinterestingcam.app.model.TasteAnalysisResult
+import com.veryinterestingcam.app.update.OtaCheckResult
+import com.veryinterestingcam.app.update.OtaReleaseManifest
+import com.veryinterestingcam.app.update.OtaUpdateInstaller
+import com.veryinterestingcam.app.update.OtaUpdateManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +38,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.UUID
 
 enum class AppScreen {
@@ -116,6 +121,16 @@ data class CameraUiState(
     val labTestImage: RgbImage? = null,
     val labPreviewOriginal: Bitmap? = null,
     val labPreviewGraded: Bitmap? = null,
+    // Over-The-Air (OTA) deployment updates
+    val installedVersionName: String = "1.0.0",
+    val installedVersionCode: Long = 1L,
+    val availableUpdate: OtaReleaseManifest? = null,
+    val isCheckingUpdate: Boolean = false,
+    val isDownloadingUpdate: Boolean = false,
+    val updateDownloadProgress: Float = 0f,
+    val downloadedApkFile: File? = null,
+    val showUpdateDialog: Boolean = false,
+    val updateStatusNote: String? = null,
     // Feedback banner
     val statusMessage: String? = null
 )
@@ -133,6 +148,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         val loadedPresets = repo.loadAllPresets()
         val initial = loadedPresets.firstOrNull() ?: BuiltInPresets.all().first()
         val initialLut = repo.loadLutForPreset(initial)
+        val (instCode, instName) = OtaUpdateInstaller.getInstalledVersion(application)
         _uiState.update {
             it.copy(
                 presets = loadedPresets,
@@ -143,11 +159,14 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 labDraftLut = initialLut,
                 labTestImage = syntheticScene,
                 labPreviewOriginal = syntheticBitmap,
-                tastePreviewOriginal = syntheticBitmap
+                tastePreviewOriginal = syntheticBitmap,
+                installedVersionCode = instCode,
+                installedVersionName = instName
             )
         }
         refreshLabPreview()
         refreshFilmRoll()
+        checkForOtaUpdate(silent = true)
     }
 
     fun navigate(screen: AppScreen) {
@@ -834,6 +853,121 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             val out = CpuBurnInProcessor.process(src, draft.grade, lut3D = lut)
             val bmp = BitmapImageAdapter.rgbImageToBitmap(out)
             _uiState.update { it.copy(labPreviewGraded = bmp) }
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Over-The-Air (OTA) Deployment Updates
+    // -----------------------------------------------------------------------------------------
+
+    fun openUpdateDialog() {
+        _uiState.update { it.copy(showUpdateDialog = true) }
+        if (!_uiState.value.isDownloadingUpdate && !_uiState.value.isCheckingUpdate) {
+            checkForOtaUpdate(silent = false)
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        _uiState.update { it.copy(showUpdateDialog = false) }
+    }
+
+    fun setUpdateStatusNote(note: String) {
+        _uiState.update { it.copy(updateStatusNote = note) }
+    }
+
+    fun checkForOtaUpdate(silent: Boolean = false) {
+        if (_uiState.value.isCheckingUpdate || _uiState.value.isDownloadingUpdate) return
+        val installedCode = _uiState.value.installedVersionCode
+        viewModelScope.launch {
+            if (!silent) {
+                _uiState.update { it.copy(isCheckingUpdate = true, updateStatusNote = "Checking GitHub OTA feed...") }
+            } else {
+                _uiState.update { it.copy(isCheckingUpdate = true) }
+            }
+            val result = withContext(Dispatchers.IO) {
+                OtaUpdateManager.checkForUpdate(installedCode)
+            }
+            when (result) {
+                is OtaCheckResult.UpdateAvailable -> {
+                    val m = result.manifest
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            availableUpdate = m,
+                            updateStatusNote = "SHA-256 verified build ready to install",
+                            statusMessage = "OTA update ready: v${m.versionName} (b${m.versionCode})"
+                        )
+                    }
+                }
+                is OtaCheckResult.UpToDate -> {
+                    val m = result.manifest
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            availableUpdate = null,
+                            downloadedApkFile = null,
+                            updateStatusNote = if (silent) it.updateStatusNote else "Up to date (latest: v${m.versionName} · b${m.versionCode})"
+                        )
+                    }
+                }
+                is OtaCheckResult.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            updateStatusNote = if (silent) it.updateStatusNote else result.message
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallOta(onReadyToInstall: (File) -> Unit) {
+        val manifest = _uiState.value.availableUpdate ?: return
+        val cached = _uiState.value.downloadedApkFile
+        if (cached != null && cached.isFile && OtaUpdateManager.verifySha256(cached, manifest.sha256)) {
+            onReadyToInstall(cached)
+            return
+        }
+        if (_uiState.value.isDownloadingUpdate) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isDownloadingUpdate = true,
+                    updateDownloadProgress = 0f,
+                    updateStatusNote = "Downloading v${manifest.versionName} (b${manifest.versionCode})..."
+                )
+            }
+            try {
+                val apkFile = withContext(Dispatchers.IO) {
+                    val otaDir = File(getApplication<Application>().cacheDir, "ota")
+                    OtaUpdateManager.downloadAndVerifyApk(
+                        manifest = manifest,
+                        targetDir = otaDir,
+                        onProgress = { progress ->
+                            _uiState.update { it.copy(updateDownloadProgress = progress) }
+                        }
+                    )
+                }
+                _uiState.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        updateDownloadProgress = 1f,
+                        downloadedApkFile = apkFile,
+                        updateStatusNote = "Checksum verified. Launching installer..."
+                    )
+                }
+                onReadyToInstall(apkFile)
+            } catch (t: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        updateDownloadProgress = 0f,
+                        updateStatusNote = "Update failed: ${t.message ?: "download error"}"
+                    )
+                }
+            }
         }
     }
 }

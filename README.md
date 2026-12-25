@@ -10,13 +10,25 @@ A tactile, hardware-inspired Android camera app (Kotlin, Jetpack Compose, Camera
 
 ---
 
-## Download Release APKs
+## Over-The-Air (OTA) CI Deployment & Release APKs
 
-Versioned, installable release APKs are committed directly into the repository by GitHub Actions CI/CD:
+Every push built on GitHub Actions CI/CD automatically deploys straight to installed phones **Over-The-Air (OTA)**:
 
+1. CI increments a monotonic `versionCode` (persisted via [`assets/releases/latest.json`](assets/releases/latest.json)) and keeps a consistent signing keystore (`KEYSTORE_*` secrets when configured, or cached `~/.android/debug.keystore` for seamless in-place upgrades).
+2. CI archives the signed release APK into `assets/releases/v<version>/VeryInterestingCamera-v<version>-release.apk` with `SHA256SUMS.txt` and updates [`assets/releases/latest.json`](assets/releases/latest.json).
+3. On launch, **VeryInteresting Camera** silently checks GitHub for a newer `versionCode` and lights up **`OTA!`** on the Optics Rail. Tapping **`OTA`** opens the update dialog, streams the APK, verifies its **SHA-256 checksum**, and launches Android's in-place installer via `FileProvider`.
+
+Direct manual downloads:
 - **Versioned APK Archive**: [`assets/releases/`](assets/releases/README.md) (`assets/releases/v<version>/VeryInterestingCamera-v<version>-release.apk` + `SHA256SUMS.txt`)
 - **Latest CI Artifacts**: Open the **Actions** tab, select the latest green **Android CI** run, and download `VeryInterestingCamera-debug-apk` or `VeryInterestingCamera-release-apk`.
-- **Tagged Releases**: Push a version tag (e.g. `git tag v1.1.0 && git push origin v1.1.0`) to trigger [`.github/workflows/android-release.yml`](.github/workflows/android-release.yml), which builds, archives into `assets/releases/v1.1.0/`, and attaches the APK + checksums to a GitHub Release.
+- **Tagged Releases**: Push a version tag (e.g. `git tag v1.1.0 && git push origin v1.1.0`) to trigger [`.github/workflows/android-release.yml`](.github/workflows/android-release.yml), which builds, updates `assets/releases/latest.json`, archives into `assets/releases/v1.1.0/`, and attaches the APK + checksums to a GitHub Release.
+
+To pin a permanent production signing key across all OTA releases:
+```bash
+keytool -genkeypair -v -keystore release.jks -alias vicam -keyalg RSA -keysize 2048 -validity 10000
+gh secret set KEYSTORE_BASE64 -R paramveer665/VeryInterestingCamera < <(base64 -w0 release.jks)
+gh secret set KEYSTORE_PASSWORD -R paramveer665/VeryInterestingCamera && gh secret set KEY_ALIAS -R paramveer665/VeryInterestingCamera && gh secret set KEY_PASSWORD -R paramveer665/VeryInterestingCamera
+```
 
 ---
 
