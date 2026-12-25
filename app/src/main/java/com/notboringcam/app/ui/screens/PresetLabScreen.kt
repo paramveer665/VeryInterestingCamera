@@ -438,6 +438,7 @@ fun PresetLabScreen(
                     HardwareSlider("FILM GRAIN", g.grainAmount, 0f..1f, { v -> onUpdateGrade { it.copy(grainAmount = v) } }, formatValue = { "${(it * 100).toInt()}%" }, onTick = onTick)
                     HardwareSlider("GRAIN SIZE", g.grainSize, 0.5f..2.0f, { v -> onUpdateGrade { it.copy(grainSize = v) } }, formatValue = { String.format("%.2f×", it) }, onTick = onTick)
                     HardwareSlider("HALATION GLOW", g.halation, 0f..1f, { v -> onUpdateGrade { it.copy(halation = v) } }, formatValue = { "${(it * 100).toInt()}%" }, onTick = onTick)
+                    HardwareSlider("OPTICAL BLOOM", g.bloom, 0f..1f, { v -> onUpdateGrade { it.copy(bloom = v) } }, formatValue = { "${(it * 100).toInt()}%" }, onTick = onTick)
                     HardwareSlider("OPTICAL VIGNETTE", g.vignette, 0f..1f, { v -> onUpdateGrade { it.copy(vignette = v) } }, formatValue = { "${(it * 100).toInt()}%" }, onTick = onTick)
                     HardwareSlider("CLARITY", g.clarity, -1f..1f, { v -> onUpdateGrade { it.copy(clarity = v) } }, onTick = onTick)
                     if (state.labDraftLut != null) {

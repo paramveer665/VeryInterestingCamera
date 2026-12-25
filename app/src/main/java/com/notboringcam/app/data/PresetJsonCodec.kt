@@ -120,6 +120,7 @@ object PresetJsonCodec {
         kvFloat(sb, "grainAmount", g.grainAmount); sb.append(',')
         kvFloat(sb, "grainSize", g.grainSize); sb.append(',')
         kvFloat(sb, "halation", g.halation); sb.append(',')
+        kvFloat(sb, "bloom", g.bloom); sb.append(',')
         kvFloat(sb, "vignette", g.vignette); sb.append(',')
         kvFloat(sb, "clarity", g.clarity); sb.append(',')
         kvFloat(sb, "lutStrength", g.lutStrength)
@@ -177,6 +178,7 @@ object PresetJsonCodec {
             grainAmount = gm.float("grainAmount", 0f),
             grainSize = gm.float("grainSize", 1.0f),
             halation = gm.float("halation", 0f),
+            bloom = gm.float("bloom", 0f),
             vignette = gm.float("vignette", 0f),
             clarity = gm.float("clarity", 0f),
             lutStrength = gm.float("lutStrength", 1.0f)

@@ -49,6 +49,7 @@ uniform float uGrainAmount;
 uniform float uGrainSize;
 uniform float uGrainSeed;
 uniform float uHalation;
+uniform float uBloom;
 uniform float uVignette;
 uniform float uClarity;
 
@@ -248,7 +249,7 @@ float hashNoise(vec2 p, float seed) {
     return fract(sin(dot(p, vec2(12.9898, 78.233)) + seed * 37.719) * 43758.5453);
 }
 
-vec3 applyFullGrade(vec3 srcColor, vec3 localBlurAvg, vec3 halationBright, vec2 screenUv) {
+vec3 applyFullGrade(vec3 srcColor, vec3 localBlurAvg, vec3 opticalPsfLinear, vec2 screenUv) {
     vec3 c = clamp(srcColor, 0.0, 1.0);
 
     // Subtle midtone clarity (local unsharp contrast)
@@ -258,9 +259,9 @@ vec3 applyFullGrade(vec3 srcColor, vec3 localBlurAvg, vec3 halationBright, vec2 
         c = clamp(c + detail * uClarity * 0.55 * max(midMask, 0.15), 0.0, 1.0);
     }
 
-    // 1–2. Extended linear-light exposure, HL-Safe recovery, white balance & filmic highlight roll-off
+    // 1–2. Extended linear-light exposure, HL-Safe recovery, white balance, PSF halation/bloom & filmic roll-off
     float effRolloff = (uHighlightProtect != 0) ? max(uHighlightRolloff, 0.65) : uHighlightRolloff;
-    if (abs(uExposureEv) > 0.001 || uHighlightProtect != 0 || abs(uTemperature) > 0.001 || abs(uTint) > 0.001 || effRolloff > 0.01) {
+    if (abs(uExposureEv) > 0.001 || uHighlightProtect != 0 || abs(uTemperature) > 0.001 || abs(uTint) > 0.001 || effRolloff > 0.01 || uHalation > 0.005 || uBloom > 0.005) {
         vec3 lin = srgbToLinear(c) * pow(2.0, uExposureEv);
         if (uHighlightProtect != 0) {
             float lumaLin = luma709(lin);
@@ -269,6 +270,14 @@ vec3 applyFullGrade(vec3 srcColor, vec3 localBlurAvg, vec3 halationBright, vec2 
         }
         if (abs(uTemperature) > 0.001 || abs(uTint) > 0.001) {
             lin = applyLinearWhiteBalance(lin, uTemperature, uTint);
+        }
+        // Energy-conserving linear PSF halation & Pro-Mist optical bloom BEFORE final roll-off
+        if (uHalation > 0.005 || uBloom > 0.005) {
+            float psfEnergy = luma709(max(opticalPsfLinear, vec3(0.0)));
+            vec3 halScatter = vec3(1.0, 0.26, 0.06) * psfEnergy * uHalation * 0.72;
+            vec3 bloomScatter = mix(vec3(1.0, 0.96, 0.91), max(opticalPsfLinear, vec3(0.0)), 0.35) * psfEnergy * uBloom * 0.45;
+            vec3 scatter = halScatter + bloomScatter;
+            lin += scatter * (1.0 - clamp(lin, 0.0, 1.0) * 0.65);
         }
         lin = applyHighlightRolloff(lin, effRolloff);
         c = linearToSrgb(lin);
@@ -314,14 +323,7 @@ vec3 applyFullGrade(vec3 srcColor, vec3 localBlurAvg, vec3 halationBright, vec2 
         c = mix(c, lutColor, clamp(uLutStrength, 0.0, 1.0));
     }
 
-    // 8. Film highlight halation (warm red-orange glow bleeding around bright lights)
-    if (uHalation > 0.005) {
-        vec3 glowMask = max(halationBright - vec3(0.76), vec3(0.0)) / 0.24;
-        float glowLuma = luma709(glowMask);
-        c = clamp(c + vec3(1.0, 0.28, 0.09) * glowLuma * uHalation * 0.52, 0.0, 1.0);
-    }
-
-    // 9. Organic luma-weighted film grain
+    // 8. Organic luma-weighted film grain
     if (uGrainAmount > 0.005) {
         float lumG = luma709(c);
         float midWeight = max(1.0 - abs(lumG - 0.5) * 1.15, 0.25);
@@ -332,7 +334,7 @@ vec3 applyFullGrade(vec3 srcColor, vec3 localBlurAvg, vec3 halationBright, vec2 
         c = clamp(c + vec3(delta), 0.0, 1.0);
     }
 
-    // 10. Optical radial vignette
+    // 9. Optical radial vignette
     if (uVignette > 0.005) {
         vec2 centered = (screenUv - vec2(0.5)) * 2.0;
         float dist = length(centered) / 1.4142135;
@@ -373,6 +375,11 @@ in vec2 vTexCoord;
 in vec2 vScreenUv;
 out vec4 fragColor;
 """ + GRADE_FUNCTIONS_GLSL + """
+vec3 samplePsfExcessCam(vec2 uv) {
+    vec3 lin = srgbToLinear(texture(uCameraTex, clamp(uv, 0.0, 1.0)).rgb);
+    return max(lin - vec3(0.68), vec3(0.0)) / 0.32;
+}
+
 void main() {
     vec3 raw = texture(uCameraTex, vTexCoord).rgb;
 
@@ -398,18 +405,29 @@ void main() {
         blurAvg = (raw + n1 + n2 + n3 + n4) * 0.2;
     }
 
-    vec3 halationBright = vec3(0.0);
-    if (uHalation > 0.005) {
-        vec2 hStep = uTexelSize * 8.5;
-        vec3 h0 = texture(uCameraTex, vTexCoord).rgb;
-        vec3 h1 = texture(uCameraTex, vTexCoord + vec2(hStep.x, 0.0)).rgb;
-        vec3 h2 = texture(uCameraTex, vTexCoord - vec2(hStep.x, 0.0)).rgb;
-        vec3 h3 = texture(uCameraTex, vTexCoord + vec2(0.0, hStep.y)).rgb;
-        vec3 h4 = texture(uCameraTex, vTexCoord - vec2(0.0, hStep.y)).rgb;
-        halationBright = max(h0, max(max(h1, h2), max(h3, h4)));
+    // 12-tap dual-ring circular PSF scatter kernel in linear light
+    vec3 psf = vec3(0.0);
+    if (uHalation > 0.005 || uBloom > 0.005) {
+        vec2 r1 = uTexelSize * 5.0;
+        vec2 r2 = uTexelSize * 12.5;
+        vec3 inner =
+            samplePsfExcessCam(vTexCoord + vec2( 0.707,  0.707) * r1) +
+            samplePsfExcessCam(vTexCoord + vec2(-0.707,  0.707) * r1) +
+            samplePsfExcessCam(vTexCoord + vec2( 0.707, -0.707) * r1) +
+            samplePsfExcessCam(vTexCoord + vec2(-0.707, -0.707) * r1);
+        vec3 outer =
+            samplePsfExcessCam(vTexCoord + vec2( 1.0,    0.0)   * r2) +
+            samplePsfExcessCam(vTexCoord + vec2(-1.0,    0.0)   * r2) +
+            samplePsfExcessCam(vTexCoord + vec2( 0.0,    1.0)   * r2) +
+            samplePsfExcessCam(vTexCoord + vec2( 0.0,   -1.0)   * r2) +
+            samplePsfExcessCam(vTexCoord + vec2( 0.707,  0.707) * r2) +
+            samplePsfExcessCam(vTexCoord + vec2(-0.707,  0.707) * r2) +
+            samplePsfExcessCam(vTexCoord + vec2( 0.707, -0.707) * r2) +
+            samplePsfExcessCam(vTexCoord + vec2(-0.707, -0.707) * r2);
+        psf = inner * 0.11 + outer * 0.07;
     }
 
-    vec3 graded = applyFullGrade(raw, blurAvg, halationBright, vScreenUv);
+    vec3 graded = applyFullGrade(raw, blurAvg, psf, vScreenUv);
     fragColor = vec4(graded, 1.0);
 }
 """
@@ -444,6 +462,11 @@ in vec2 vTexCoord;
 in vec2 vScreenUv;
 out vec4 fragColor;
 """ + GRADE_FUNCTIONS_GLSL + """
+vec3 samplePsfExcessStill(vec2 uv) {
+    vec3 lin = srgbToLinear(texture(uInputTex, clamp(uv, 0.0, 1.0)).rgb);
+    return max(lin - vec3(0.68), vec3(0.0)) / 0.32;
+}
+
 void main() {
     vec3 raw = texture(uInputTex, vTexCoord).rgb;
 
@@ -457,20 +480,29 @@ void main() {
         blurAvg = (raw + n1 + n2 + n3 + n4) * 0.2;
     }
 
-    vec3 halationBright = vec3(0.0);
-    if (uHalation > 0.005) {
-        vec2 hStep = uTexelSize * 14.0;
-        vec3 h0 = texture(uInputTex, vTexCoord).rgb;
-        vec3 h1 = texture(uInputTex, clamp(vTexCoord + vec2(hStep.x, 0.0), 0.0, 1.0)).rgb;
-        vec3 h2 = texture(uInputTex, clamp(vTexCoord - vec2(hStep.x, 0.0), 0.0, 1.0)).rgb;
-        vec3 h3 = texture(uInputTex, clamp(vTexCoord + vec2(0.0, hStep.y), 0.0, 1.0)).rgb;
-        vec3 h4 = texture(uInputTex, clamp(vTexCoord - vec2(0.0, hStep.y), 0.0, 1.0)).rgb;
-        vec3 h5 = texture(uInputTex, clamp(vTexCoord + vec2(hStep.x, hStep.y), 0.0, 1.0)).rgb;
-        vec3 h6 = texture(uInputTex, clamp(vTexCoord - vec2(hStep.x, hStep.y), 0.0, 1.0)).rgb;
-        halationBright = max(max(max(h0, h1), max(h2, h3)), max(max(h4, h5), h6));
+    // 12-tap dual-ring circular PSF scatter kernel in linear light
+    vec3 psf = vec3(0.0);
+    if (uHalation > 0.005 || uBloom > 0.005) {
+        vec2 r1 = uTexelSize * 9.0;
+        vec2 r2 = uTexelSize * 21.0;
+        vec3 inner =
+            samplePsfExcessStill(vTexCoord + vec2( 0.707,  0.707) * r1) +
+            samplePsfExcessStill(vTexCoord + vec2(-0.707,  0.707) * r1) +
+            samplePsfExcessStill(vTexCoord + vec2( 0.707, -0.707) * r1) +
+            samplePsfExcessStill(vTexCoord + vec2(-0.707, -0.707) * r1);
+        vec3 outer =
+            samplePsfExcessStill(vTexCoord + vec2( 1.0,    0.0)   * r2) +
+            samplePsfExcessStill(vTexCoord + vec2(-1.0,    0.0)   * r2) +
+            samplePsfExcessStill(vTexCoord + vec2( 0.0,    1.0)   * r2) +
+            samplePsfExcessStill(vTexCoord + vec2( 0.0,   -1.0)   * r2) +
+            samplePsfExcessStill(vTexCoord + vec2( 0.707,  0.707) * r2) +
+            samplePsfExcessStill(vTexCoord + vec2(-0.707,  0.707) * r2) +
+            samplePsfExcessStill(vTexCoord + vec2( 0.707, -0.707) * r2) +
+            samplePsfExcessStill(vTexCoord + vec2(-0.707, -0.707) * r2);
+        psf = inner * 0.11 + outer * 0.07;
     }
 
-    vec3 graded = applyFullGrade(raw, blurAvg, halationBright, vScreenUv);
+    vec3 graded = applyFullGrade(raw, blurAvg, psf, vScreenUv);
     fragColor = vec4(graded, 1.0);
 }
 """
@@ -546,6 +578,7 @@ class GradeUniformBinder(private val program: Int) {
     private val uGrainSize = GLES30.glGetUniformLocation(program, "uGrainSize")
     private val uGrainSeed = GLES30.glGetUniformLocation(program, "uGrainSeed")
     private val uHalation = GLES30.glGetUniformLocation(program, "uHalation")
+    private val uBloom = GLES30.glGetUniformLocation(program, "uBloom")
     private val uVignette = GLES30.glGetUniformLocation(program, "uVignette")
     private val uClarity = GLES30.glGetUniformLocation(program, "uClarity")
 
@@ -611,6 +644,7 @@ class GradeUniformBinder(private val program: Int) {
         GLES30.glUniform1f(uGrainSize, g.grainSize)
         GLES30.glUniform1f(uGrainSeed, grainSeed)
         GLES30.glUniform1f(uHalation, g.halation)
+        GLES30.glUniform1f(uBloom, g.bloom)
         GLES30.glUniform1f(uVignette, g.vignette)
         GLES30.glUniform1f(uClarity, g.clarity)
 

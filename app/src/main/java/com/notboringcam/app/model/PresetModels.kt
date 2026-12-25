@@ -146,6 +146,7 @@ data class ColorGradeParams(
     val grainAmount: Float = 0f,
     val grainSize: Float = 1.0f,
     val halation: Float = 0f,
+    val bloom: Float = 0f,
     val vignette: Float = 0f,
     val clarity: Float = 0f,
     // 3D LUT blend strength (when a custom .cube / calibrated LUT is attached)
@@ -173,6 +174,7 @@ data class ColorGradeParams(
             grainAmount = grainAmount.coerceIn(0f, 1f),
             grainSize = grainSize.coerceIn(0.5f, 2.0f),
             halation = halation.coerceIn(0f, 1f),
+            bloom = bloom.coerceIn(0f, 1f),
             vignette = vignette.coerceIn(0f, 1f),
             clarity = clarity.coerceIn(-1f, 1f),
             lutStrength = lutStrength.coerceIn(0f, 1f)

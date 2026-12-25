@@ -98,6 +98,7 @@ object BuiltInPresets {
             grainAmount = 0.24f,
             grainSize = 1.05f,
             halation = 0.16f,
+            bloom = 0.16f,
             vignette = 0.22f,
             clarity = -0.06f
         ),
@@ -146,6 +147,7 @@ object BuiltInPresets {
             grainAmount = 0.16f,
             grainSize = 0.85f,
             halation = 0.08f,
+            bloom = 0.14f,
             vignette = 0.14f,
             clarity = -0.14f
         ),
@@ -194,6 +196,7 @@ object BuiltInPresets {
             grainAmount = 0.34f,
             grainSize = 1.25f,
             halation = 0.68f,
+            bloom = 0.28f,
             vignette = 0.32f,
             clarity = 0.04f
         ),
@@ -321,6 +324,7 @@ object BuiltInPresets {
             grainAmount = 0.30f,
             grainSize = 1.2f,
             halation = 0.18f,
+            bloom = 0.22f,
             vignette = 0.28f,
             clarity = -0.18f
         ),
