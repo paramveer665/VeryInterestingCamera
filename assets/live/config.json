@@ -1,9 +1,9 @@
 {
-  "configVersion": 1,
+  "configVersion": 2,
   "minNativeVersionCode": 1,
-  "updatedAtUtc": "2026-12-26T01:20:00Z",
-  "commitSha": "initial",
-  "note": "Silent live config feed — updates apply automatically on launch with zero APK reinstall.",
+  "updatedAtUtc": "2026-12-26T01:29:13Z",
+  "commitSha": "f01e3a6",
+  "note": "feat(live-sync): add silent background live config sync and suppress minor OTA nags",
   "tuning": {
     "dialPxPerDetent": 34.0,
     "meterIntervalMs": 160,
