@@ -1,9 +1,9 @@
 {
-  "configVersion": 5,
+  "configVersion": 6,
   "minNativeVersionCode": 1,
-  "updatedAtUtc": "2026-12-26T06:47:52Z",
-  "commitSha": "5c1ca72",
-  "note": "chore(debug-ota): publish feat/debug-fifo-approve-pipeline build 12 (READY) [skip ci]",
+  "updatedAtUtc": "2026-12-26T09:59:30Z",
+  "commitSha": "5367b56",
+  "note": "docs(ota): document feat/very-interesting-camera as Pure OTA release branch and fix debug apkUrl",
   "tuning": {
     "dialPxPerDetent": 34.0,
     "meterIntervalMs": 160,
