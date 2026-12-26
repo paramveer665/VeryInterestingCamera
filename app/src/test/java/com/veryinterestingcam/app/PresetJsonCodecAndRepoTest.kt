@@ -46,7 +46,9 @@ class PresetJsonCodecAndRepoTest {
         try {
             val repo = PresetRepository(tempDir)
             val baseCount = repo.loadAllPresets().size
-            assertEquals(8, baseCount)
+            assertEquals(16, baseCount)
+            assertEquals(baseCount, BuiltInPresets.all().map { it.id }.toSet().size)
+            assertEquals(baseCount, BuiltInPresets.all().map { it.name.uppercase() }.toSet().size)
 
             val custom = CameraPreset(
                 id = "test_01",
@@ -73,7 +75,7 @@ class PresetJsonCodecAndRepoTest {
 
             val reloadedRepo = PresetRepository(tempDir)
             val all = reloadedRepo.loadAllPresets()
-            assertEquals(9, all.size)
+            assertEquals(17, all.size)
             val loaded = all.firstOrNull { it.id == saved.id }
             assertNotNull(loaded)
             assertEquals("NIGHT \"NEON\"", loaded!!.name)
@@ -86,12 +88,12 @@ class PresetJsonCodecAndRepoTest {
             assertEquals(9, loadedLut!!.size)
 
             val dup = reloadedRepo.duplicatePreset(loaded, "NEON COPY")
-            assertEquals(10, reloadedRepo.loadAllPresets().size)
+            assertEquals(18, reloadedRepo.loadAllPresets().size)
             assertNotNull(reloadedRepo.loadLutForPreset(dup))
 
             assertTrue(reloadedRepo.deleteCustomPreset(saved.id))
             assertNull(reloadedRepo.loadLutForPreset(loaded))
-            assertEquals(9, reloadedRepo.loadAllPresets().size)
+            assertEquals(17, reloadedRepo.loadAllPresets().size)
         } finally {
             tempDir.deleteRecursively()
         }

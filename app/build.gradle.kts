@@ -4,7 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-val appVersionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.2.0"
+val appVersionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.3.0"
 val appVersionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 1
 val buildBranch = (System.getenv("BUILD_BRANCH")?.takeIf { it.isNotBlank() } ?: "local").replace("\"", "\\\"")
 val buildCommitSha = (System.getenv("BUILD_COMMIT_SHA")?.takeIf { it.isNotBlank() } ?: "dev").replace("\"", "\\\"")

@@ -1,7 +1,7 @@
 package com.veryinterestingcam.app.model
 
 /**
- * Eight curated factory film & editorial presets tuned for tactile straight-out-of-camera burn-in.
+ * Sixteen curated factory film, editorial, and master-inspired presets tuned for tactile straight-out-of-camera burn-in.
  */
 object BuiltInPresets {
 
@@ -13,7 +13,15 @@ object BuiltInPresets {
         chrome(),
         trixNoir(),
         matte90s(),
-        slide64()
+        slide64(),
+        rainPane(),
+        solarSlide(),
+        zoneSilver(),
+        sodiumDusk(),
+        suburbMist(),
+        ochreAtlas(),
+        harborPastel(),
+        alleyBeam()
     )
 
     fun byId(id: String): CameraPreset? = all().firstOrNull { it.id == id }
@@ -391,5 +399,380 @@ object BuiltInPresets {
             burnDateStamp = false
         ),
         tasteSummary = "Tight dynamic range with jewel-toned reds, deep blues, and crisp blacks."
+    )
+
+    private fun rainPane() = CameraPreset(
+        id = "builtin_rain_pane",
+        name = "RAIN PANE",
+        subtitle = "Misty street glass · Crimson & muted slate",
+        source = PresetSource.BUILT_IN,
+        accentColorHex = 0xFFC81E3B,
+        paletteHex = listOf(0xFF1A2220, 0xFF4F5D52, 0xFF8C9286, 0xFFC81E3B, 0xFFE5CFA3),
+        grade = ColorGradeParams(
+            exposureEv = -0.08f,
+            contrast = 0.22f,
+            highlights = -0.24f,
+            shadows = -0.14f,
+            whites = 0.04f,
+            blacks = -0.16f,
+            fade = 0.07f,
+            highlightRolloff = 0.50f,
+            temperature = 0.08f,
+            tint = -0.06f,
+            vibrance = 0.10f,
+            saturation = -0.18f,
+            skinProtection = 0.40f,
+            splitTone = SplitToneParams(
+                shadowHueDeg = 172f,
+                shadowStrength = 0.22f,
+                highlightHueDeg = 38f,
+                highlightStrength = 0.16f,
+                balance = -0.08f
+            ),
+            hslBands = hsl(
+                0 to HslBandAdjustment(hueShiftDeg = -2f, saturation = 0.42f, luminance = -0.06f),
+                2 to HslBandAdjustment(hueShiftDeg = -6f, saturation = 0.16f, luminance = 0.02f),
+                3 to HslBandAdjustment(hueShiftDeg = 14f, saturation = -0.34f, luminance = -0.08f),
+                4 to HslBandAdjustment(hueShiftDeg = 6f, saturation = -0.20f, luminance = -0.04f),
+                5 to HslBandAdjustment(hueShiftDeg = -8f, saturation = -0.28f, luminance = -0.10f)
+            ),
+            grainAmount = 0.26f,
+            grainSize = 1.10f,
+            halation = 0.18f,
+            bloom = 0.26f,
+            vignette = 0.30f,
+            clarity = -0.16f
+        ),
+        cameraSettings = BurnInCameraSettings(
+            aspectRatio = AspectRatioMode.RATIO_3_2,
+            defaultEvBias = -0.2f,
+            frameStyle = FrameStyle.NONE,
+            burnDateStamp = false
+        ),
+        tasteSummary = "Painterly overcast restraint anchored by deep crimson and muted olive shadows."
+    )
+
+    private fun solarSlide() = CameraPreset(
+        id = "builtin_solar_slide",
+        name = "SOLAR SLIDE",
+        subtitle = "Hard-sun street · Dense shadow & vivid color",
+        source = PresetSource.BUILT_IN,
+        accentColorHex = 0xFFEA580C,
+        paletteHex = listOf(0xFF0F172A, 0xFF1D4ED8, 0xFF0D9488, 0xFFEA580C, 0xFFFACC15),
+        grade = ColorGradeParams(
+            exposureEv = -0.16f,
+            contrast = 0.38f,
+            highlights = -0.10f,
+            shadows = -0.26f,
+            whites = 0.14f,
+            blacks = -0.22f,
+            fade = 0.01f,
+            highlightRolloff = 0.24f,
+            temperature = 0.14f,
+            tint = 0.02f,
+            vibrance = 0.30f,
+            saturation = 0.20f,
+            skinProtection = 0.30f,
+            splitTone = SplitToneParams(
+                shadowHueDeg = 222f,
+                shadowStrength = 0.20f,
+                highlightHueDeg = 34f,
+                highlightStrength = 0.18f,
+                balance = -0.12f
+            ),
+            hslBands = hsl(
+                0 to HslBandAdjustment(hueShiftDeg = -2f, saturation = 0.28f, luminance = -0.08f),
+                1 to HslBandAdjustment(hueShiftDeg = -4f, saturation = 0.22f, luminance = 0.02f),
+                2 to HslBandAdjustment(hueShiftDeg = -4f, saturation = 0.20f, luminance = 0.04f),
+                4 to HslBandAdjustment(hueShiftDeg = -6f, saturation = 0.24f, luminance = -0.04f),
+                5 to HslBandAdjustment(hueShiftDeg = -6f, saturation = 0.30f, luminance = -0.14f)
+            ),
+            grainAmount = 0.18f,
+            grainSize = 0.90f,
+            halation = 0.08f,
+            bloom = 0.06f,
+            vignette = 0.32f,
+            clarity = 0.28f
+        ),
+        cameraSettings = BurnInCameraSettings(
+            aspectRatio = AspectRatioMode.RATIO_3_2,
+            defaultEvBias = -0.4f,
+            frameStyle = FrameStyle.NONE,
+            burnDateStamp = false
+        ),
+        tasteSummary = "Layered midday contrast with saturated primaries and deep ink shadows."
+    )
+
+    private fun zoneSilver() = CameraPreset(
+        id = "builtin_zone_silver",
+        name = "ZONE SILVER",
+        subtitle = "Large-format B&W · Luminous Zone VIII skies",
+        source = PresetSource.BUILT_IN,
+        accentColorHex = 0xFFA1A1AA,
+        paletteHex = listOf(0xFF09090B, 0xFF3F3F46, 0xFF71717A, 0xFFD4D4D8, 0xFFF4F4F5),
+        grade = ColorGradeParams(
+            exposureEv = -0.04f,
+            contrast = 0.36f,
+            highlights = -0.16f,
+            shadows = -0.06f,
+            whites = 0.22f,
+            blacks = -0.22f,
+            fade = 0.0f,
+            highlightRolloff = 0.34f,
+            monochrome = true,
+            saturation = -1f,
+            skinProtection = 0.0f,
+            grainAmount = 0.10f,
+            grainSize = 0.72f,
+            halation = 0.04f,
+            bloom = 0.02f,
+            vignette = 0.28f,
+            clarity = 0.42f
+        ),
+        cameraSettings = BurnInCameraSettings(
+            aspectRatio = AspectRatioMode.RATIO_4_3,
+            defaultEvBias = -0.1f,
+            frameStyle = FrameStyle.THIN_WHITE,
+            burnDateStamp = false
+        ),
+        tasteSummary = "Sculpted fine-grain monochrome spanning rich shadows to textured whites."
+    )
+
+    private fun sodiumDusk() = CameraPreset(
+        id = "builtin_sodium_dusk",
+        name = "SODIUM DUSK",
+        subtitle = "Late-night neon · Amber & humid emerald",
+        source = PresetSource.BUILT_IN,
+        accentColorHex = 0xFF10B981,
+        paletteHex = listOf(0xFF071F1C, 0xFF0F766E, 0xFF10B981, 0xFFF59E0B, 0xFFEC4899),
+        grade = ColorGradeParams(
+            exposureEv = 0.04f,
+            contrast = 0.28f,
+            highlights = -0.26f,
+            shadows = 0.18f,
+            whites = 0.08f,
+            blacks = -0.12f,
+            fade = 0.05f,
+            highlightRolloff = 0.52f,
+            temperature = 0.24f,
+            tint = -0.08f,
+            vibrance = 0.20f,
+            saturation = 0.06f,
+            skinProtection = 0.35f,
+            splitTone = SplitToneParams(
+                shadowHueDeg = 162f,
+                shadowStrength = 0.36f,
+                highlightHueDeg = 36f,
+                highlightStrength = 0.34f,
+                balance = 0.06f
+            ),
+            hslBands = hsl(
+                1 to HslBandAdjustment(hueShiftDeg = -4f, saturation = 0.24f, luminance = 0.04f),
+                2 to HslBandAdjustment(hueShiftDeg = -8f, saturation = 0.18f, luminance = 0.02f),
+                3 to HslBandAdjustment(hueShiftDeg = 18f, saturation = -0.14f, luminance = -0.06f),
+                4 to HslBandAdjustment(hueShiftDeg = -4f, saturation = 0.22f, luminance = 0.04f),
+                7 to HslBandAdjustment(hueShiftDeg = -6f, saturation = 0.26f, luminance = 0.06f)
+            ),
+            grainAmount = 0.36f,
+            grainSize = 1.28f,
+            halation = 0.54f,
+            bloom = 0.30f,
+            vignette = 0.34f,
+            clarity = 0.06f
+        ),
+        cameraSettings = BurnInCameraSettings(
+            aspectRatio = AspectRatioMode.RATIO_XPAN,
+            defaultEvBias = -0.2f,
+            frameStyle = FrameStyle.NONE,
+            burnDateStamp = false
+        ),
+        tasteSummary = "Nocturnal street glow mixing emerald-teal shadows with sodium-vapor highlights."
+    )
+
+    private fun suburbMist() = CameraPreset(
+        id = "builtin_suburb_mist",
+        name = "SUBURB MIST",
+        subtitle = "Foggy night calm · Pale teal & window amber",
+        source = PresetSource.BUILT_IN,
+        accentColorHex = 0xFF3898A8,
+        paletteHex = listOf(0xFF162429, 0xFF2E4D56, 0xFF6B8F96, 0xFFCBBE9A, 0xFFE6C27A),
+        grade = ColorGradeParams(
+            exposureEv = -0.10f,
+            contrast = -0.04f,
+            highlights = -0.28f,
+            shadows = 0.22f,
+            whites = -0.08f,
+            blacks = 0.14f,
+            fade = 0.12f,
+            highlightRolloff = 0.58f,
+            temperature = -0.22f,
+            tint = -0.10f,
+            vibrance = -0.06f,
+            saturation = -0.22f,
+            skinProtection = 0.40f,
+            splitTone = SplitToneParams(
+                shadowHueDeg = 196f,
+                shadowStrength = 0.32f,
+                highlightHueDeg = 48f,
+                highlightStrength = 0.20f,
+                balance = -0.18f
+            ),
+            hslBands = hsl(
+                2 to HslBandAdjustment(hueShiftDeg = -4f, saturation = 0.12f, luminance = 0.06f),
+                3 to HslBandAdjustment(hueShiftDeg = 10f, saturation = -0.28f, luminance = -0.04f),
+                4 to HslBandAdjustment(hueShiftDeg = -6f, saturation = -0.16f, luminance = 0.02f),
+                5 to HslBandAdjustment(hueShiftDeg = -10f, saturation = -0.20f, luminance = -0.08f)
+            ),
+            grainAmount = 0.28f,
+            grainSize = 1.18f,
+            halation = 0.24f,
+            bloom = 0.34f,
+            vignette = 0.36f,
+            clarity = -0.22f
+        ),
+        cameraSettings = BurnInCameraSettings(
+            aspectRatio = AspectRatioMode.RATIO_16_9,
+            defaultEvBias = -0.2f,
+            frameStyle = FrameStyle.NONE,
+            burnDateStamp = false
+        ),
+        tasteSummary = "Dreamy low-key fog haze with lifted teal blacks and soft glowing highlights."
+    )
+
+    private fun ochreAtlas() = CameraPreset(
+        id = "builtin_ochre_atlas",
+        name = "OCHRE ATLAS",
+        subtitle = "Editorial travel · Terracotta, gold & cobalt",
+        source = PresetSource.BUILT_IN,
+        accentColorHex = 0xFFB45309,
+        paletteHex = listOf(0xFF231F1D, 0xFF9A3412, 0xFFD97706, 0xFF1E40AF, 0xFFF3E4C9),
+        grade = ColorGradeParams(
+            exposureEv = 0.02f,
+            contrast = 0.26f,
+            highlights = -0.18f,
+            shadows = 0.08f,
+            whites = 0.12f,
+            blacks = -0.10f,
+            fade = 0.02f,
+            highlightRolloff = 0.36f,
+            temperature = 0.20f,
+            tint = 0.05f,
+            vibrance = 0.24f,
+            saturation = 0.12f,
+            skinProtection = 0.58f,
+            splitTone = SplitToneParams(
+                shadowHueDeg = 214f,
+                shadowStrength = 0.14f,
+                highlightHueDeg = 34f,
+                highlightStrength = 0.24f,
+                balance = 0.10f
+            ),
+            hslBands = hsl(
+                0 to HslBandAdjustment(hueShiftDeg = 2f, saturation = 0.22f, luminance = -0.06f),
+                1 to HslBandAdjustment(hueShiftDeg = -2f, saturation = 0.20f, luminance = -0.02f),
+                2 to HslBandAdjustment(hueShiftDeg = -6f, saturation = 0.14f, luminance = 0.04f),
+                3 to HslBandAdjustment(hueShiftDeg = -10f, saturation = -0.24f, luminance = -0.06f),
+                5 to HslBandAdjustment(hueShiftDeg = -6f, saturation = 0.18f, luminance = -0.12f)
+            ),
+            grainAmount = 0.14f,
+            grainSize = 0.86f,
+            halation = 0.06f,
+            bloom = 0.08f,
+            vignette = 0.22f,
+            clarity = 0.22f
+        ),
+        cameraSettings = BurnInCameraSettings(
+            aspectRatio = AspectRatioMode.RATIO_3_2,
+            defaultEvBias = -0.1f,
+            frameStyle = FrameStyle.NONE,
+            burnDateStamp = false
+        ),
+        tasteSummary = "Rich reportage warmth pairing burnished earth tones with deep skies."
+    )
+
+    private fun harborPastel() = CameraPreset(
+        id = "builtin_harbor_pastel",
+        name = "HARBOR PASTEL",
+        subtitle = "Coastal twilight · Sea-glass aqua & coral",
+        source = PresetSource.BUILT_IN,
+        accentColorHex = 0xFF2DD4BF,
+        paletteHex = listOf(0xFF2E4045, 0xFF5EEAD4, 0xFF99F6E4, 0xFFFDA4AF, 0xFFFFF1E6),
+        grade = ColorGradeParams(
+            exposureEv = 0.14f,
+            contrast = -0.10f,
+            highlights = -0.26f,
+            shadows = 0.24f,
+            whites = 0.02f,
+            blacks = 0.08f,
+            fade = 0.08f,
+            highlightRolloff = 0.60f,
+            temperature = 0.04f,
+            tint = 0.10f,
+            vibrance = 0.14f,
+            saturation = -0.06f,
+            skinProtection = 0.55f,
+            splitTone = SplitToneParams(
+                shadowHueDeg = 186f,
+                shadowStrength = 0.20f,
+                highlightHueDeg = 24f,
+                highlightStrength = 0.24f,
+                balance = 0.16f
+            ),
+            hslBands = hsl(
+                0 to HslBandAdjustment(hueShiftDeg = 4f, saturation = -0.06f, luminance = 0.08f),
+                1 to HslBandAdjustment(hueShiftDeg = -8f, saturation = 0.10f, luminance = 0.08f),
+                4 to HslBandAdjustment(hueShiftDeg = -4f, saturation = 0.18f, luminance = 0.08f),
+                5 to HslBandAdjustment(hueShiftDeg = -12f, saturation = -0.12f, luminance = 0.06f),
+                7 to HslBandAdjustment(hueShiftDeg = -4f, saturation = 0.10f, luminance = 0.06f)
+            ),
+            grainAmount = 0.12f,
+            grainSize = 0.82f,
+            halation = 0.10f,
+            bloom = 0.22f,
+            vignette = 0.12f,
+            clarity = -0.16f
+        ),
+        cameraSettings = BurnInCameraSettings(
+            aspectRatio = AspectRatioMode.RATIO_4_3,
+            defaultEvBias = 0.2f,
+            frameStyle = FrameStyle.THIN_WHITE,
+            burnDateStamp = false
+        ),
+        tasteSummary = "Airy color-field dusk balance with luminous aquas and peach highlights."
+    )
+
+    private fun alleyBeam() = CameraPreset(
+        id = "builtin_alley_beam",
+        name = "ALLEY BEAM",
+        subtitle = "Chiaroscuro B&W · Velvet dark & sun shaft",
+        source = PresetSource.BUILT_IN,
+        accentColorHex = 0xFFE4E4E7,
+        paletteHex = listOf(0xFF050506, 0xFF18181B, 0xFF52525B, 0xFFE4E4E7, 0xFFFFFFFF),
+        grade = ColorGradeParams(
+            exposureEv = -0.12f,
+            contrast = 0.56f,
+            highlights = 0.14f,
+            shadows = -0.34f,
+            whites = 0.28f,
+            blacks = -0.30f,
+            fade = 0.02f,
+            highlightRolloff = 0.42f,
+            monochrome = true,
+            saturation = -1f,
+            skinProtection = 0.0f,
+            grainAmount = 0.28f,
+            grainSize = 1.12f,
+            halation = 0.22f,
+            bloom = 0.18f,
+            vignette = 0.46f,
+            clarity = 0.34f
+        ),
+        cameraSettings = BurnInCameraSettings(
+            aspectRatio = AspectRatioMode.RATIO_1_1,
+            defaultEvBias = -0.4f,
+            frameStyle = FrameStyle.FILM_BORDER,
+            burnDateStamp = false
+        ),
+        tasteSummary = "High-drama geometric monochrome with deep velvet shadows and glowing rim light."
     )
 }
