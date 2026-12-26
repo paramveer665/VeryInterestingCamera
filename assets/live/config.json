@@ -1,9 +1,9 @@
 {
-  "configVersion": 6,
+  "configVersion": 7,
   "minNativeVersionCode": 1,
-  "updatedAtUtc": "2026-12-26T09:59:30Z",
-  "commitSha": "5367b56",
-  "note": "docs(ota): document feat/very-interesting-camera as Pure OTA release branch and fix debug apkUrl",
+  "updatedAtUtc": "2026-12-26T10:34:16Z",
+  "commitSha": "963b66f",
+  "note": "cicd(promote): trigger android-ci via workflow_call after merge push to publish release hot-swap OTA",
   "tuning": {
     "dialPxPerDetent": 34.0,
     "meterIntervalMs": 160,
