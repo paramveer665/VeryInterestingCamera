@@ -11,7 +11,7 @@ Never stack unrelated requests onto an existing branch. Before making edits for 
 - **Bug fixes** → `bug/<short-kebab-slug>` (e.g. `bug/thumb-orientation`, `bug/dial-jitter`)
 - **CI/CD, deployment & release automation** → `cicd/<short-kebab-slug>` (e.g. `cicd/live-sync-tuning`, `cicd/release-signing`)
 
-Consolidate **all** commits for that single request onto its branch. Only push to the deployment/CI branch when the user asks to deploy or merge CI/CD changes.
+Consolidate **all** commits for that single request onto its branch, and **always push every `feat/*` and `bug/*` branch to `origin` after committing** (do not leave it local-only) so GitHub Actions automatically builds and publishes a **Debug Branch OTA** (`assets/debug/`). Only merge or push into `feat/very-interesting-camera` when the user asks to release or merge.
 
 ## 2. Proper App Versioning (SemVer)
 Update the fallback `APP_VERSION_NAME` in `app/build.gradle.kts` (`line 7`) before committing (one SemVer bump per branch/request):
