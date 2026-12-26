@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "channel": "debug",
+  "branch": "feat/pure-ota-hotswap-engine",
+  "commitSha": "e805282",
+  "versionName": "1.3.0",
+  "buildNumber": 21,
+  "builtAtUtc": "2026-12-26T08:11:58Z",
+  "minShellAbiVersion": 1,
+  "dexPath": "assets/hot/debug/payload.dex",
+  "dexUrl": "https://raw.githubusercontent.com/paramveer665/VeryInterestingCamera/feat%2Fpure-ota-hotswap-engine/assets/hot/debug/payload.dex",
+  "sha256": "565dd7ab2304c96c99a7dab7784c70d70cfce60084628cb1232fd6bf373e3eff",
+  "sizeBytes": 1014828,
+  "signature": "MEUCIQDutK2KTM8T24QaGtPzqnYgk4lvyo7ZGOAhLoEcaMHrOgIgFW+6OeQJVIGj2lgm59G/SM9G932jPMvpII037QvHQmE=",
+  "releaseNotes": "fix(ci): resolve :payload releaseCompileClasspath via android-classes-jar ArtifactView for d8",
+  "queueCreatedAtUtc": "2026-12-26T07:55:08Z",
+  "baseBranch": "feat/very-interesting-camera",
+  "baseCommitSha": "114ce89",
+  "queueState": "READY"
+}
