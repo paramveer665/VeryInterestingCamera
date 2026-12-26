@@ -10,20 +10,33 @@ A tactile, hardware-inspired Android camera app (Kotlin, Jetpack Compose, Camera
 
 ---
 
-## Silent Live Sync & Over-The-Air (OTA) Updates
+## Pure Over-The-Air (`.dex` Hot-Swap) & Branch Workflow
 
-**VeryInteresting Camera** uses a two-tier update system so day-to-day changes appear automatically without forcing APK reinstalls:
+**VeryInteresting Camera** uses a **Pure OTA** architecture powered by a 3-module split (`:host-api`, `:payload`, `:app` with `sideload` and `play` flavors) so feature and bug-fix updates ship silently in-app without reinstalling APKs:
 
-1. **Silent Live Sync (`assets/live/config.json`)** — On every CI push, GitHub Actions bumps [`assets/live/config.json`](assets/live/config.json) with remote presets, hardware tuning (`dialPxPerDetent`, `meterIntervalMs`, `highlightProtectBiasEv`, `defaultJpegQuality`), feature flags (`hapticsEnabled`, `defaultHighlightProtect`, `defaultHistogramEnabled`, `defaultZebraEnabled`, `showMinorOtaBadge`), and optional validated GLSL shader overrides. The app fetches and applies these silently in the background on launch with **zero popup and zero reinstall**.
-2. **Major Native APK Updates (`assets/releases/latest.json`)** — CI continues to build and archive signed release APKs into `assets/releases/v<version>/VeryInterestingCamera-v<version>-release.apk` with `SHA256SUMS.txt` and updates [`assets/releases/latest.json`](assets/releases/latest.json). The **`OTA!`** badge stays quiet for routine builds and only lights up when `majorNativeUpdate` is `true` (e.g. a `versionName` bump) or `minNativeVersionCode > installedVersionCode`.
+1. **Release Branch (`feat/very-interesting-camera`)**:
+   - Every push/merge into `feat/very-interesting-camera` builds, ECDSA P-256 signs, and publishes **`assets/hot/release/payload.dex`** + **`assets/hot/release/latest.json`**.
+   - Installed **`sideload` Release APKs** silently verify the signature (`HotBundleCrypto.kt` SPKI public key) and hot-swap the updated payload in memory on resume (or via `APPLY NOW`).
+   - Rare native shell changes (`HostContract.kt`, manifest permissions, `.so` libs) bump `SHELL_ABI_VERSION` and use silent Android 12+ `PackageInstaller` self-updates in `sideload`.
+2. **Debug Branch Testing (`feat/*`, `bug/*`)**:
+   - Always branch new features and fixes **from `feat/very-interesting-camera`**.
+   - Every push publishes **`assets/hot/debug/payload.dex`** + **`assets/hot/debug/latest.json`** on that branch so you can switch and test it live inside the **`sideload` Debug app** (**VER** screen).
+   - When you **approve** a branch in the Debug app (via [`.github/workflows/promote-branch.yml`](.github/workflows/promote-branch.yml)), it merges into **`feat/very-interesting-camera`**, triggering CI to publish the new signed release `.dex` directly to your Release app.
+3. **Silent Live Sync (`assets/live/config.json`)**:
+   - Tuning parameters, flags, and validated GLSL overrides apply instantaneously in the background without even reloading `.dex`.
+4. **Play Flavor Compliance**:
+   - The `play` flavor (`VeryInterestingCamera-play-release-apk`) intentionally excludes dynamic classloaders (`InMemoryDexClassLoader`) and sideload install permissions.
 
-Direct manual downloads:
+Direct downloads & releases:
+- **Release Hot-Swap Bundle**: [`assets/hot/release/latest.json`](assets/hot/release/latest.json) + `assets/hot/release/payload.dex`
+- **Debug Hot-Swap Bundle**: `assets/hot/debug/latest.json` + `assets/hot/debug/payload.dex` (per branch)
 - **Live Sync Config**: [`assets/live/config.json`](assets/live/config.json)
-- **Versioned APK Archive**: [`assets/releases/`](assets/releases/README.md) (`assets/releases/v<version>/VeryInterestingCamera-v<version>-release.apk` + `SHA256SUMS.txt`)
-- **Latest CI Artifacts**: Open the **Actions** tab, select the latest green **Android CI** run, and download `VeryInterestingCamera-debug-apk` or `VeryInterestingCamera-release-apk`.
-- **Tagged Releases**: Push a version tag (e.g. `git tag v1.1.0 && git push origin v1.1.0`) to trigger [`.github/workflows/android-release.yml`](.github/workflows/android-release.yml), which builds, updates `assets/releases/latest.json`, archives into `assets/releases/v1.1.0/`, and attaches the APK + checksums to a GitHub Release.
+- **Bootstrap Shell APKs (Actions Artifacts)**: Open the **Actions** tab, select the latest green **Android CI** run on `feat/very-interesting-camera`, and download **`VeryInterestingCamera-sideload-release-apk`** (for Release) or **`VeryInterestingCamera-sideload-debug-apk`** (for Debug).
+- **Tagged GitHub Releases**: Push a version tag (e.g. `git tag v1.3.0 && git push origin v1.3.0`) or manually run **Actions → Android Release** ([`.github/workflows/android-release.yml`](.github/workflows/android-release.yml)) to publish a formal GitHub Release entry.
 
-To pin a permanent production signing key across all OTA releases:
+Required / optional signing secrets (**Settings → Secrets and variables → Actions**):
+- **`OTA_SIGNING_PRIVATE_KEY`** *(required)*: ECDSA P-256 private key (matching the public SPKI key embedded in `HotBundleCrypto.kt`) used by CI to sign every `.dex` hot-swap bundle.
+- **`KEYSTORE_BASE64`**, **`KEYSTORE_PASSWORD`**, **`KEY_ALIAS`**, **`KEY_PASSWORD`** *(optional)*: Release APK signing keystore; falls back to the cached debug keystore if unset.
 ```bash
 keytool -genkeypair -v -keystore release.jks -alias vicam -keyalg RSA -keysize 2048 -validity 10000
 gh secret set KEYSTORE_BASE64 -R paramveer665/VeryInterestingCamera < <(base64 -w0 release.jks)
@@ -61,7 +74,11 @@ gh secret set KEYSTORE_PASSWORD -R paramveer665/VeryInterestingCamera && gh secr
 ## Architecture
 
 ```text
-app/src/main/java/com/veryinterestingcam/app/
+host-api/src/main/java/com/veryinterestingcam/host/
+└── HostContract.kt      SHELL_ABI_VERSION & Host/Payload ABI interfaces
+
+payload/src/main/java/com/veryinterestingcam/app/
+├── PayloadEntryPointImpl.kt
 ├── model/       PresetModels.kt, BuiltInPresets.kt
 ├── color/       RgbImage.kt, ColorSpaces.kt, ToneCurveEvaluator.kt,
 │                Lut3D.kt, Lut3DGenerator.kt, MultiPhotoTasteExtractor.kt,
@@ -72,11 +89,18 @@ app/src/main/java/com/veryinterestingcam/app/
 ├── data/        PresetJsonCodec.kt, PresetRepository.kt, MediaStoreRepository.kt
 ├── audio/       TactileSoundSynthesizer.kt, TactileFeedbackEngine.kt
 ├── camera/      CameraController.kt, Camera2RawCaptureHelper.kt
-├── ui/          CameraViewModel.kt, theme/Theme.kt,
-│                components/HardwareControls.kt, components/ViewfinderOverlay.kt,
-│                screens/CameraScreen.kt, TasteMatcherScreen.kt,
-│                PresetLabScreen.kt, FilmRollScreen.kt
-└── MainActivity.kt
+├── update/      OtaUpdateManager.kt, DebugBranchOtaManager.kt,
+│                LiveConfigSyncManager.kt, DebugTokenStore.kt, OtaUpdateInstaller.kt
+└── ui/          CameraViewModel.kt, theme/Theme.kt,
+                 components/HardwareControls.kt, components/ViewfinderOverlay.kt,
+                 screens/CameraScreen.kt, TasteMatcherScreen.kt,
+                 PresetLabScreen.kt, FilmRollScreen.kt, DebugVersionScreen.kt
+
+app/src/
+├── main/        MainActivity.kt, ShellHostBridge.kt
+├── sideload/    hotswap/ (HotBundleCrypto, HotBundleManifest, HotBundleDownloader,
+│                HotSwapSlotStore, HotSwapPayloadManager, SilentPackageInstaller)
+└── play/        HostBridgeFactory.kt (zero dynamic classloaders / install perms)
 ```
 
 `model`, `color`, `data`, and `audio/TactileSoundSynthesizer.kt` are pure Kotlin with zero Android framework dependencies, enabling fast deterministic JVM unit tests.
