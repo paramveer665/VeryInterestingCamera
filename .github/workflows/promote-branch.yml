@@ -31,6 +31,8 @@ jobs:
     name: Validate FIFO & Promote Branch
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      promoted: ${{ steps.promo.outputs.promoted }}
 
     steps:
       - name: Checkout repository (full history)
@@ -43,6 +45,7 @@ jobs:
         run: git fetch origin '+refs/heads/*:refs/remotes/origin/*' --prune
 
       - name: Enforce FIFO queue & promote or archive branch
+        id: promo
         env:
           ACTION: ${{ inputs.action }}
           TARGET_BRANCH: ${{ inputs.branch }}
@@ -254,10 +257,12 @@ jobs:
           )
           git add app/build.gradle.kts
 
-          # Note: no [skip ci] so android-ci.yml builds & publishes the new Release OTA!
+          # Trigger android-ci.yml explicitly via publish-release-ota job below
+          # (pushes made with GITHUB_TOKEN never trigger on: push workflows).
           git commit -m "merge(${TARGET_BRANCH}): promote approved v${NEW_VERSION} (${ACTUAL_SHORT_SHA})"
           git push origin "HEAD:${DEFAULT_BRANCH}"
           git push origin --delete "${TARGET_BRANCH}"
+          echo "promoted=true" >> "${GITHUB_OUTPUT}"
 
           echo "Promoted ${TARGET_BRANCH} → ${DEFAULT_BRANCH} as v${NEW_VERSION}."
 
@@ -274,3 +279,12 @@ jobs:
               fi
             done <<< "${REMAINING}"
           fi
+
+  publish-release-ota:
+    name: Build, Sign & Publish Release Hot-Swap OTA
+    needs: promote
+    if: needs.promote.outputs.promoted == 'true'
+    uses: ./.github/workflows/android-ci.yml
+    with:
+      ref: feat/very-interesting-camera
+    secrets: inherit
