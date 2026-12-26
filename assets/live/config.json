@@ -1,9 +1,9 @@
 {
-  "configVersion": 4,
+  "configVersion": 5,
   "minNativeVersionCode": 1,
-  "updatedAtUtc": "2026-12-26T02:07:55Z",
-  "commitSha": "090fe81",
-  "note": "fix(debug-ota): replace ViColors.MutedSteel with ViColors.AluminumMuted",
+  "updatedAtUtc": "2026-12-26T06:47:52Z",
+  "commitSha": "5c1ca72",
+  "note": "chore(debug-ota): publish feat/debug-fifo-approve-pipeline build 12 (READY) [skip ci]",
   "tuning": {
     "dialPxPerDetent": 34.0,
     "meterIntervalMs": 160,
