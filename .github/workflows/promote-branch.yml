@@ -86,12 +86,15 @@ jobs:
                   continue
 
               created_utc = ""
-              try:
-                  raw = run(["git", "show", f"{ref}:assets/debug/latest.json"])
-                  data = json.loads(raw)
-                  created_utc = (data.get("queueCreatedAtUtc") or data.get("builtAtUtc") or "").strip()
-              except Exception:
-                  created_utc = ""
+              for qpath in ("assets/hot/debug/latest.json", "assets/debug/latest.json"):
+                  try:
+                      raw = run(["git", "show", f"{ref}:{qpath}"])
+                      data = json.loads(raw)
+                      created_utc = (data.get("queueCreatedAtUtc") or data.get("builtAtUtc") or "").strip()
+                      if created_utc:
+                          break
+                  except Exception:
+                      created_utc = ""
 
               if not created_utc:
                   try:
