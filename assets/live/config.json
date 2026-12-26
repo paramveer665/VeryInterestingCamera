@@ -1,9 +1,9 @@
 {
-  "configVersion": 7,
+  "configVersion": 8,
   "minNativeVersionCode": 1,
-  "updatedAtUtc": "2026-12-26T10:34:16Z",
-  "commitSha": "963b66f",
-  "note": "cicd(promote): trigger android-ci via workflow_call after merge push to publish release hot-swap OTA",
+  "updatedAtUtc": "2026-12-26T10:58:43Z",
+  "commitSha": "93f8423",
+  "note": "merge(feat/master-inspired-luts): promote approved v1.5.0 (50a8063)",
   "tuning": {
     "dialPxPerDetent": 34.0,
     "meterIntervalMs": 160,
