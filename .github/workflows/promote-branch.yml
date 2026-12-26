@@ -141,16 +141,29 @@ jobs:
             exit 0
           fi
 
-          # 2. Verify tested SHA matches remote HEAD (prevents approving untested commits)
+          # 2. Verify tested SHA matches remote source HEAD (ignore trailing assets/** CI manifest commits)
           if [ -z "${EXPECTED_SHA}" ]; then
             echo "::error::expected_head_sha is required when action=approve."
             exit 1
           fi
           case "${ACTUAL_FULL_SHA}" in
-            "${EXPECTED_SHA}"*) echo "Verified tested SHA ${EXPECTED_SHA} matches HEAD ${ACTUAL_SHORT_SHA}." ;;
+            "${EXPECTED_SHA}"*)
+              echo "Verified tested SHA ${EXPECTED_SHA} matches HEAD ${ACTUAL_SHORT_SHA}."
+              ;;
             *)
-              echo "::error::Branch HEAD moved! Expected ${EXPECTED_SHA}, but remote HEAD is ${ACTUAL_SHORT_SHA}. Install & test latest debug build first."
-              exit 1
+              if git cat-file -e "${EXPECTED_SHA}^{commit}" 2>/dev/null && \
+                 git merge-base --is-ancestor "${EXPECTED_SHA}" "${ACTUAL_FULL_SHA}"; then
+                NON_ASSET_CHANGES=$(git diff --name-only "${EXPECTED_SHA}..${ACTUAL_FULL_SHA}" | grep -v '^assets/' || true)
+                if [ -z "${NON_ASSET_CHANGES}" ]; then
+                  echo "Verified tested SHA ${EXPECTED_SHA} matches source HEAD; remote HEAD ${ACTUAL_SHORT_SHA} only adds assets/** commits."
+                else
+                  echo "::error::Branch HEAD moved with non-asset changes after ${EXPECTED_SHA}: ${NON_ASSET_CHANGES}. Install & test latest debug build first."
+                  exit 1
+                fi
+              else
+                echo "::error::Branch HEAD moved! Expected ${EXPECTED_SHA}, but remote HEAD is ${ACTUAL_SHORT_SHA}. Install & test latest debug build first."
+                exit 1
+              fi
               ;;
           esac
 
