@@ -123,7 +123,7 @@ jobs:
           key: android-ota-debug-keystore-v1
 
       - name: Run unit tests & build APKs
-        run: ./gradlew testDebugUnitTest assembleDebug assembleRelease --stacktrace
+        run: ./gradlew :payload:testDebugUnitTest :app:testSideloadDebugUnitTest :app:testPlayDebugUnitTest :payload:buildHotPayloadDex :app:assembleSideloadDebug :app:assembleSideloadRelease :app:assemblePlayRelease --stacktrace
 
       - name: Archive versioned Release APK & publish OTA manifest
         run: |
@@ -134,7 +134,7 @@ jobs:
 
           TMP_STAGE=$(mktemp -d)
           APK_NAME="VeryInterestingCamera-v${VERSION}-release.apk"
-          cp app/build/outputs/apk/release/app-release.apk "$TMP_STAGE/$APK_NAME"
+          cp app/build/outputs/apk/sideload/release/app-sideload-release.apk "$TMP_STAGE/$APK_NAME"
           (cd "$TMP_STAGE" && sha256sum "$APK_NAME" > SHA256SUMS.txt)
 
           git fetch origin "$DEFAULT_BRANCH"

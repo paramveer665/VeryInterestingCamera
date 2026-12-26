@@ -21,4 +21,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "VeryInterestingCamera"
-include(":app")
+include(":host-api", ":payload", ":app")

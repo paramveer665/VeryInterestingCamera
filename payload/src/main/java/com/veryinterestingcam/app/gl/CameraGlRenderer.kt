@@ -40,6 +40,10 @@ class CameraGlRenderer(
     @Volatile private var clearPendingLut: Boolean = false
     private var lastAssignedLut: Lut3D? = null
 
+    @Volatile private var pendingGradeFunctionsOverride: String? = null
+    @Volatile private var shaderOverrideDirty: Boolean = false
+    private var appliedGradeFunctionsOverride: String? = null
+
     private val frameAvailable = AtomicBoolean(false)
 
     private var program = 0
@@ -83,19 +87,44 @@ class CameraGlRenderer(
         }
     }
 
+    fun updateGradeFunctionsOverride(glsl: String?) {
+        val normalized = glsl?.trim()?.takeIf { it.isNotEmpty() }
+        if (normalized == pendingGradeFunctionsOverride && normalized == appliedGradeFunctionsOverride) return
+        pendingGradeFunctionsOverride = normalized
+        shaderOverrideDirty = true
+    }
+
+    private fun compileAndInstallProgram(gradeOverride: String?) {
+        val desiredFrag = ShaderSources.buildCameraFragmentShader(gradeOverride)
+        val newProgram = try {
+            ShaderSources.linkProgram(ShaderSources.CAMERA_VERTEX_SHADER, desiredFrag)
+        } catch (_: Throwable) {
+            if (program != 0 && gradeOverride != null) {
+                // Keep existing working program intact if a remote override fails compilation
+                return
+            }
+            ShaderSources.linkProgram(ShaderSources.CAMERA_VERTEX_SHADER, ShaderSources.CAMERA_FRAGMENT_SHADER)
+        }
+        val oldProgram = program
+        program = newProgram
+        uniformBinder = GradeUniformBinder(newProgram)
+        uStMatrixLoc = GLES30.glGetUniformLocation(newProgram, "uStMatrix")
+        uCropMatrixLoc = GLES30.glGetUniformLocation(newProgram, "uCropMatrix")
+        uCameraTexLoc = GLES30.glGetUniformLocation(newProgram, "uCameraTex")
+        uZebraEnabledLoc = GLES30.glGetUniformLocation(newProgram, "uZebraEnabled")
+        uZebraPhaseLoc = GLES30.glGetUniformLocation(newProgram, "uZebraPhase")
+        appliedGradeFunctionsOverride = if (desiredFrag !== ShaderSources.CAMERA_FRAGMENT_SHADER) gradeOverride else null
+        if (oldProgram != 0) {
+            GLES30.glDeleteProgram(oldProgram)
+        }
+    }
+
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES30.glClearColor(0.043f, 0.047f, 0.055f, 1.0f)
 
-        program = ShaderSources.linkProgram(
-            ShaderSources.CAMERA_VERTEX_SHADER,
-            ShaderSources.CAMERA_FRAGMENT_SHADER
-        )
-        uniformBinder = GradeUniformBinder(program)
-        uStMatrixLoc = GLES30.glGetUniformLocation(program, "uStMatrix")
-        uCropMatrixLoc = GLES30.glGetUniformLocation(program, "uCropMatrix")
-        uCameraTexLoc = GLES30.glGetUniformLocation(program, "uCameraTex")
-        uZebraEnabledLoc = GLES30.glGetUniformLocation(program, "uZebraEnabled")
-        uZebraPhaseLoc = GLES30.glGetUniformLocation(program, "uZebraPhase")
+        program = 0
+        shaderOverrideDirty = false
+        compileAndInstallProgram(pendingGradeFunctionsOverride)
 
         oesTextureId = createOesTexture()
         lutTextureId = createIdentityLut3DTexture()
@@ -144,6 +173,12 @@ class CameraGlRenderer(
                 lutLoaded = true
                 currentLutSize = lut.size
             }
+        }
+
+        // Handle pending live GLSL shader override swap on the GL thread
+        if (shaderOverrideDirty) {
+            shaderOverrideDirty = false
+            compileAndInstallProgram(pendingGradeFunctionsOverride)
         }
 
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)

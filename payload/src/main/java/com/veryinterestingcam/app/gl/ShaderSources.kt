@@ -545,6 +545,22 @@ void main() {
 }
 """
 
+    fun isValidGradeFunctionsOverride(glsl: String?): Boolean {
+        if (glsl.isNullOrBlank()) return false
+        if (glsl.length > 65_536) return false
+        return glsl.contains("applyFullGrade") && glsl.contains("srgbToLinear")
+    }
+
+    fun buildCameraFragmentShader(gradeFunctionsOverride: String?): String {
+        if (!isValidGradeFunctionsOverride(gradeFunctionsOverride)) return CAMERA_FRAGMENT_SHADER
+        return CAMERA_FRAGMENT_SHADER.replace(GRADE_FUNCTIONS_GLSL, gradeFunctionsOverride!!.trim())
+    }
+
+    fun buildStillFragmentShader(gradeFunctionsOverride: String?): String {
+        if (!isValidGradeFunctionsOverride(gradeFunctionsOverride)) return STILL_FRAGMENT_SHADER
+        return STILL_FRAGMENT_SHADER.replace(GRADE_FUNCTIONS_GLSL, gradeFunctionsOverride!!.trim())
+    }
+
     fun compileShader(type: Int, source: String): Int {
         val shader = GLES30.glCreateShader(type)
         GLES30.glShaderSource(shader, source)

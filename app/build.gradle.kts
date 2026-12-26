@@ -10,6 +10,8 @@ val buildBranch = (System.getenv("BUILD_BRANCH")?.takeIf { it.isNotBlank() } ?: 
 val buildCommitSha = (System.getenv("BUILD_COMMIT_SHA")?.takeIf { it.isNotBlank() } ?: "dev").replace("\"", "\\\"")
 val buildTimeUtc = (System.getenv("BUILD_TIME_UTC")?.takeIf { it.isNotBlank() } ?: "").replace("\"", "\\\"")
 
+val generatedSideloadAssetsDir = layout.buildDirectory.dir("generated/sideloadAssets")
+
 android {
     namespace = "com.veryinterestingcam.app"
     compileSdk = 35
@@ -24,8 +26,29 @@ android {
         buildConfigField("String", "BUILD_BRANCH", "\"$buildBranch\"")
         buildConfigField("String", "BUILD_COMMIT_SHA", "\"$buildCommitSha\"")
         buildConfigField("String", "BUILD_TIME_UTC", "\"$buildTimeUtc\"")
+        buildConfigField("int", "SHELL_ABI_VERSION", "1")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("sideload") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_HOT_SWAP", "true")
+            buildConfigField("boolean", "IS_PLAY_FLAVOR", "false")
+        }
+        create("play") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_HOT_SWAP", "false")
+            buildConfigField("boolean", "IS_PLAY_FLAVOR", "true")
+        }
+    }
+
+    sourceSets {
+        getByName("sideload") {
+            assets.srcDir(generatedSideloadAssetsDir)
+        }
     }
 
     val ksFilePath = System.getenv("KEYSTORE_FILE")
@@ -86,6 +109,11 @@ android {
 }
 
 dependencies {
+    implementation(project(":host-api"))
+    "playImplementation"(project(":payload"))
+
+    // Shared runtime classpath kept un-minified so sideloaded InMemoryDexClassLoader payloads
+    // resolve Compose, CameraX, Material3, Icons, Coroutines, and Kotlin stdlib from the Shell.
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
@@ -107,4 +135,22 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)
+}
+
+val packageBuiltinPayloadDex = tasks.register<Copy>("packageBuiltinPayloadDex") {
+    group = "hotswap"
+    description = "Copies :payload hot-swap DEX into sideload assets/builtin-payload.dex."
+    dependsOn(":payload:buildHotPayloadDex")
+    from(project(":payload").layout.buildDirectory.file("outputs/hot/payload.dex"))
+    into(generatedSideloadAssetsDir)
+    rename { "builtin-payload.dex" }
+}
+
+tasks.matching {
+    it.name == "mergeSideloadDebugAssets" ||
+        it.name == "mergeSideloadReleaseAssets" ||
+        it.name == "generateSideloadDebugAssets" ||
+        it.name == "generateSideloadReleaseAssets"
+}.configureEach {
+    dependsOn(packageBuiltinPayloadDex)
 }

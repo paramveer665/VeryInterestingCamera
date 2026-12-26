@@ -163,4 +163,26 @@ class LiveConfigSyncManagerTest {
         val minNativeBump = minor.copy(majorNativeUpdate = false, minNativeVersionCode = 6L)
         assertTrue(OtaUpdateManager.isMajorUpdate(installedVersionCode = 5L, manifest = minNativeBump))
     }
+
+    @Test
+    fun shaderSourcesOverride_replacesValidBlockAndFallsBackOnInvalid() {
+        val builtInCam = com.veryinterestingcam.app.gl.ShaderSources.CAMERA_FRAGMENT_SHADER
+        val builtInStill = com.veryinterestingcam.app.gl.ShaderSources.STILL_FRAGMENT_SHADER
+        assertEquals(builtInCam, com.veryinterestingcam.app.gl.ShaderSources.buildCameraFragmentShader(null))
+        assertEquals(builtInCam, com.veryinterestingcam.app.gl.ShaderSources.buildCameraFragmentShader("bad glsl"))
+        assertEquals(builtInStill, com.veryinterestingcam.app.gl.ShaderSources.buildStillFragmentShader(""))
+
+        val custom = """
+            precision highp float;
+            vec3 srgbToLinear(vec3 c) { return c; }
+            vec3 applyFullGrade(vec3 src, vec3 blur, vec3 psf, vec2 uv) { return src; }
+        """.trimIndent()
+        assertTrue(com.veryinterestingcam.app.gl.ShaderSources.isValidGradeFunctionsOverride(custom))
+        val patchedCam = com.veryinterestingcam.app.gl.ShaderSources.buildCameraFragmentShader(custom)
+        val patchedStill = com.veryinterestingcam.app.gl.ShaderSources.buildStillFragmentShader(custom)
+        assertTrue(patchedCam.contains("return src;"))
+        assertTrue(patchedStill.contains("return src;"))
+        assertTrue(patchedCam.contains("uZebraEnabled"))
+        assertFalse(patchedStill.contains("uZebraEnabled"))
+    }
 }

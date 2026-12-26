@@ -150,4 +150,42 @@ class DebugBranchOtaManagerTest {
         assertTrue(json.contains("\"branch\":\"feat/dial-vibration-haptics\""))
         assertTrue(json.contains("\"expected_head_sha\":\"59e2228\""))
     }
+
+    @Test
+    fun parseHotManifestBuild_parsesSignedDexMetadataAndRejectsHttp() {
+        val sha = "a".repeat(64)
+        val url = DebugBranchOtaManager.buildRawHotManifestUrl("feat/dial-vibe", "1234abc")
+        assertTrue(url.contains("feat%2Fdial-vibe/assets/hot/debug/latest.json?t=1234abc"))
+
+        val validJson = """
+            {
+              "schemaVersion": 1,
+              "channel": "debug",
+              "branch": "feat/dial-vibe",
+              "commitSha": "1234abc",
+              "versionName": "1.3.0",
+              "buildNumber": 21,
+              "builtAtUtc": "2026-12-26T08:00:00Z",
+              "minShellAbiVersion": 1,
+              "dexPath": "assets/hot/debug/payload.dex",
+              "dexUrl": "https://raw.githubusercontent.com/paramveer665/VeryInterestingCamera/feat%2Fdial-vibe/assets/hot/debug/payload.dex",
+              "sha256": "$sha",
+              "sizeBytes": 420000,
+              "signature": "MEUCIQDx",
+              "releaseNotes": "feat(hot): test",
+              "queueCreatedAtUtc": "2026-12-26T07:00:00Z",
+              "queueState": "READY"
+            }
+        """.trimIndent()
+        val parsed = DebugBranchOtaManager.parseHotManifestBuild("feat/dial-vibe", "1234abc", validJson)
+        assertTrue(parsed != null)
+        assertTrue(parsed!!.isHotBundle)
+        assertEquals(21L, parsed.hotBuildNumber)
+        assertEquals(1, parsed.minShellAbiVersion)
+        assertEquals(420000L, parsed.hotSizeBytes)
+        assertEquals("READY", parsed.manifest?.queueState)
+
+        val httpJson = validJson.replace("https://", "http://")
+        assertEquals(null, DebugBranchOtaManager.parseHotManifestBuild("feat/dial-vibe", "1234abc", httpJson))
+    }
 }

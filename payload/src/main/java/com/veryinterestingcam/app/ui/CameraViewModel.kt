@@ -26,7 +26,9 @@ import com.veryinterestingcam.app.model.FrameStyle
 import com.veryinterestingcam.app.model.GridMode
 import com.veryinterestingcam.app.model.PresetSource
 import com.veryinterestingcam.app.model.TasteAnalysisResult
-import com.veryinterestingcam.app.BuildConfig
+import com.veryinterestingcam.host.ActivePayloadInfo
+import com.veryinterestingcam.host.HostAbi
+import com.veryinterestingcam.host.HotSwapController
 import com.veryinterestingcam.app.update.DebugBranchBuild
 import com.veryinterestingcam.app.update.DebugBranchOtaManager
 import com.veryinterestingcam.app.update.DebugTokenStore
@@ -131,13 +133,21 @@ data class CameraUiState(
     val labTestImage: RgbImage? = null,
     val labPreviewOriginal: Bitmap? = null,
     val labPreviewGraded: Bitmap? = null,
-    // Silent Live Config Sync (updates presets, tuning & flags without APK reinstall)
+    // Silent Live Config Sync (updates presets, tuning, flags & GLSL shaders without reload)
     val liveConfigVersion: Int = 0,
     val liveTuning: LiveTuningConfig = LiveTuningConfig(),
     val liveFeatureFlags: LiveFeatureFlags = LiveFeatureFlags(),
-    // Major native APK updater (quiet unless a big native change requires an APK)
-    val installedVersionName: String = "1.0.0",
+    val liveGradeFunctionsGlslOverride: String? = null,
+    // Pure in-app Hot-Swap Engine state & rare Shell APK updater
+    val installedVersionName: String = "1.3.0",
     val installedVersionCode: Long = 1L,
+    val shellAbiVersion: Int = HostAbi.SHELL_ABI_VERSION,
+    val isPlayFlavor: Boolean = false,
+    val activePayloadIsBuiltIn: Boolean = true,
+    val pendingHotReleaseVersion: String? = null,
+    val pendingHotReleaseCommit: String? = null,
+    val hotRollbackNotice: String? = null,
+    val shellUpgradeRequiredAbi: Int? = null,
     val availableUpdate: OtaReleaseManifest? = null,
     val majorUpdateRequired: Boolean = false,
     val isCheckingUpdate: Boolean = false,
@@ -147,10 +157,10 @@ data class CameraUiState(
     val showUpdateDialog: Boolean = false,
     val updateStatusNote: String? = null,
     // Debug-build-only branch OTA switcher & version metadata (hidden in release builds)
-    val isDebugBuild: Boolean = BuildConfig.DEBUG,
-    val installedBranch: String = BuildConfig.BUILD_BRANCH,
-    val installedCommitSha: String = BuildConfig.BUILD_COMMIT_SHA,
-    val installedBuildTimeUtc: String = BuildConfig.BUILD_TIME_UTC,
+    val isDebugBuild: Boolean = false,
+    val installedBranch: String = "local",
+    val installedCommitSha: String = "dev",
+    val installedBuildTimeUtc: String = "",
     val debugBranchBuilds: List<DebugBranchBuild> = emptyList(),
     val isLoadingDebugBranches: Boolean = false,
     val debugBranchError: String? = null,
@@ -169,6 +179,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     private val syntheticScene: RgbImage = CpuBurnInProcessor.generateCalibrationScene(320, 240)
     private val syntheticBitmap: Bitmap = BitmapImageAdapter.rgbImageToBitmap(syntheticScene)
     private var cachedRemotePresets: List<CameraPreset> = emptyList()
+    private var hotSwapController: HotSwapController? = null
 
     private val _uiState = MutableStateFlow(CameraUiState())
     val uiState: StateFlow<CameraUiState> = _uiState.asStateFlow()
@@ -196,6 +207,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 liveConfigVersion = cachedLive?.configVersion ?: 0,
                 liveTuning = cachedLive?.tuning ?: LiveTuningConfig(),
                 liveFeatureFlags = cachedLive?.featureFlags ?: LiveFeatureFlags(),
+                liveGradeFunctionsGlslOverride = cachedLive?.gradeFunctionsGlslOverride,
                 highlightProtectEnabled = cachedLive?.featureFlags?.defaultHighlightProtect ?: false,
                 histogramEnabled = cachedLive?.featureFlags?.defaultHistogramEnabled ?: false,
                 zebraEnabled = cachedLive?.featureFlags?.defaultZebraEnabled ?: false
@@ -205,6 +217,36 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         refreshFilmRoll()
         syncLiveConfigSilently()
         checkForOtaUpdate(silent = true)
+    }
+
+    fun attachHostController(controller: HotSwapController) {
+        if (hotSwapController === controller) return
+        hotSwapController = controller
+        val host = controller.hostInfo
+        viewModelScope.launch {
+            controller.activePayloadInfo.collect { info: ActivePayloadInfo ->
+                _uiState.update {
+                    it.copy(
+                        isDebugBuild = host.isDebug,
+                        isPlayFlavor = host.isPlayFlavor,
+                        shellAbiVersion = host.shellAbiVersion,
+                        installedVersionName = info.versionName.ifBlank { host.shellVersionName },
+                        installedVersionCode = info.buildNumber.takeIf { b -> b > 0L } ?: host.shellVersionCode,
+                        installedBranch = info.branch.ifBlank { host.shellBranch },
+                        installedCommitSha = info.commitSha.ifBlank { host.shellCommitSha },
+                        installedBuildTimeUtc = info.builtAtUtc.ifBlank { host.shellBuildTimeUtc },
+                        activePayloadIsBuiltIn = info.isBuiltIn,
+                        pendingHotReleaseVersion = info.pendingReleaseVersion,
+                        pendingHotReleaseCommit = info.pendingReleaseCommit,
+                        hotRollbackNotice = info.rollbackNotice,
+                        shellUpgradeRequiredAbi = info.shellUpgradeRequiredAbi,
+                        majorUpdateRequired = info.shellUpgradeRequiredAbi != null &&
+                            info.shellUpgradeRequiredAbi!! > host.shellAbiVersion,
+                        statusMessage = info.rollbackNotice ?: it.statusMessage
+                    )
+                }
+            }
+        }
     }
 
     private val screenBackStack = ArrayDeque<AppScreen>()
@@ -250,7 +292,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         } else if (screen == AppScreen.FILM_ROLL) {
             _uiState.update { it.copy(currentScreen = screen) }
             refreshFilmRoll()
-        } else if (screen == AppScreen.DEBUG_VERSIONS && BuildConfig.DEBUG) {
+        } else if (screen == AppScreen.DEBUG_VERSIONS && isDebugHost()) {
             _uiState.update { it.copy(currentScreen = screen) }
             refreshDebugBranches()
         } else {
@@ -492,7 +534,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                         lut3D = lut,
                         digitalEvFallback = digitalEvFallback,
                         highlightProtect = highlightProtect,
-                        timestampMs = now
+                        timestampMs = now,
+                        gradeFunctionsGlslOverride = state.liveGradeFunctionsGlslOverride
                     )
                     if (burned !== upright) upright.recycle()
 
@@ -954,17 +997,22 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                     activeLut = updatedLut,
                     liveConfigVersion = bundle.configVersion,
                     liveTuning = bundle.tuning,
-                    liveFeatureFlags = bundle.featureFlags
+                    liveFeatureFlags = bundle.featureFlags,
+                    liveGradeFunctionsGlslOverride = bundle.gradeFunctionsGlslOverride
                 )
             }
             refreshLabPreview()
         }
     }
 
+    private fun isDebugHost(): Boolean =
+        hotSwapController?.hostInfo?.isDebug ?: _uiState.value.isDebugBuild
+
     fun openUpdateDialog() {
         _uiState.update { it.copy(showUpdateDialog = true) }
         if (!_uiState.value.isDownloadingUpdate && !_uiState.value.isCheckingUpdate) {
             syncLiveConfigSilently()
+            checkForHotReleaseUpdate(silent = false)
             checkForOtaUpdate(silent = false)
         }
     }
@@ -977,9 +1025,85 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(updateStatusNote = note) }
     }
 
+    fun clearHotRollbackNotice() {
+        hotSwapController?.clearRollbackNotice()
+        _uiState.update { it.copy(hotRollbackNotice = null) }
+    }
+
+    fun checkForHotReleaseUpdate(silent: Boolean = false) {
+        val controller = hotSwapController ?: return
+        if (controller.hostInfo.isPlayFlavor) return
+        if (!silent) {
+            _uiState.update { it.copy(updateStatusNote = "Checking hot-swap OTA feed...") }
+        }
+        controller.checkAndStageReleaseHotUpdate { updatedOrStaged, message ->
+            _uiState.update {
+                it.copy(
+                    updateStatusNote = if (updatedOrStaged || !silent) message else it.updateStatusNote,
+                    statusMessage = if (updatedOrStaged && !silent) message else it.statusMessage
+                )
+            }
+        }
+    }
+
+    fun applyPendingHotRelease() {
+        val controller = hotSwapController ?: return
+        val swapped = controller.applyPendingReleaseNow()
+        if (swapped) {
+            _uiState.update { it.copy(showUpdateDialog = false, statusMessage = "Applying hot-swap update...") }
+        } else {
+            _uiState.update { it.copy(updateStatusNote = "No staged hot-swap bundle ready yet") }
+        }
+    }
+
+    fun resetToBuiltInPayload() {
+        val controller = hotSwapController ?: return
+        controller.resetToBuiltInPayload()
+        _uiState.update { it.copy(statusMessage = "Resetting to built-in payload...") }
+    }
+
+    fun triggerSilentShellUpdate() {
+        val controller = hotSwapController ?: return
+        val manifest = _uiState.value.availableUpdate ?: return
+        if (!controller.canInstallPackages()) {
+            _uiState.update {
+                it.copy(updateStatusNote = "Allow 'Install unknown apps' once for zero-tap shell updates.")
+            }
+            controller.openUnknownSourcesSettings()
+            return
+        }
+        _uiState.update {
+            it.copy(
+                isDownloadingUpdate = true,
+                updateDownloadProgress = 0f,
+                updateStatusNote = "Downloading Shell v${manifest.versionName} (silent update)..."
+            )
+        }
+        controller.triggerSilentShellUpdate(
+            apkUrl = manifest.apkUrl,
+            sha256 = manifest.sha256,
+            sizeBytes = manifest.sizeBytes,
+            versionName = manifest.versionName,
+            versionCode = manifest.versionCode,
+            onProgress = { progress ->
+                _uiState.update { it.copy(updateDownloadProgress = progress) }
+            },
+            onResult = { success, message ->
+                _uiState.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        updateDownloadProgress = if (success) 1f else 0f,
+                        updateStatusNote = message,
+                        statusMessage = message
+                    )
+                }
+            }
+        )
+    }
+
     fun checkForOtaUpdate(silent: Boolean = false) {
         if (_uiState.value.isCheckingUpdate || _uiState.value.isDownloadingUpdate) return
-        val installedCode = _uiState.value.installedVersionCode
+        val installedCode = hotSwapController?.hostInfo?.shellVersionCode ?: _uiState.value.installedVersionCode
         viewModelScope.launch {
             if (!silent) {
                 _uiState.update { it.copy(isCheckingUpdate = true, updateStatusNote = "Checking GitHub update feed...") }
@@ -992,21 +1116,19 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             when (result) {
                 is OtaCheckResult.UpdateAvailable -> {
                     val m = result.manifest
-                    val isMajor = OtaUpdateManager.isMajorUpdate(installedCode, m)
+                    val needsShellAbi = (_uiState.value.shellUpgradeRequiredAbi ?: 0) > _uiState.value.shellAbiVersion
+                    val isMajor = needsShellAbi || OtaUpdateManager.isMajorUpdate(installedCode, m)
                     _uiState.update {
                         it.copy(
                             isCheckingUpdate = false,
                             availableUpdate = m,
                             majorUpdateRequired = isMajor,
-                            updateStatusNote = if (isMajor) {
-                                "Major native update ready (SHA-256 verified)"
+                            updateStatusNote = if (needsShellAbi) {
+                                "Shell ABI update required (zero-tap PackageInstaller ready)"
+                            } else if (isMajor) {
+                                "Major native shell update ready (SHA-256 verified)"
                             } else {
-                                "Minor build available — live changes already sync silently"
-                            },
-                            statusMessage = if (isMajor) {
-                                "Major update ready: v${m.versionName} (b${m.versionCode})"
-                            } else {
-                                it.statusMessage
+                                "Hot-swap OTA delivers updates in-app with no reinstall"
                             }
                         )
                     }
@@ -1017,9 +1139,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                         it.copy(
                             isCheckingUpdate = false,
                             availableUpdate = null,
-                            majorUpdateRequired = false,
+                            majorUpdateRequired = (_uiState.value.shellUpgradeRequiredAbi ?: 0) > _uiState.value.shellAbiVersion,
                             downloadedApkFile = null,
-                            updateStatusNote = if (silent) it.updateStatusNote else "Up to date (latest: v${m.versionName} · b${m.versionCode})"
+                            updateStatusNote = if (silent) it.updateStatusNote else "Up to date (v${m.versionName} · b${m.versionCode})"
                         )
                     }
                 }
@@ -1035,61 +1157,12 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun downloadAndInstallOta(onReadyToInstall: (File) -> Unit) {
-        val manifest = _uiState.value.availableUpdate ?: return
-        val cached = _uiState.value.downloadedApkFile
-        if (cached != null && cached.isFile && OtaUpdateManager.verifySha256(cached, manifest.sha256)) {
-            onReadyToInstall(cached)
-            return
-        }
-        if (_uiState.value.isDownloadingUpdate) return
-
-        viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    isDownloadingUpdate = true,
-                    updateDownloadProgress = 0f,
-                    updateStatusNote = "Downloading v${manifest.versionName} (b${manifest.versionCode})..."
-                )
-            }
-            try {
-                val apkFile = withContext(Dispatchers.IO) {
-                    val otaDir = File(getApplication<Application>().cacheDir, "ota")
-                    OtaUpdateManager.downloadAndVerifyApk(
-                        manifest = manifest,
-                        targetDir = otaDir,
-                        onProgress = { progress ->
-                            _uiState.update { it.copy(updateDownloadProgress = progress) }
-                        }
-                    )
-                }
-                _uiState.update {
-                    it.copy(
-                        isDownloadingUpdate = false,
-                        updateDownloadProgress = 1f,
-                        downloadedApkFile = apkFile,
-                        updateStatusNote = "Checksum verified. Launching installer..."
-                    )
-                }
-                onReadyToInstall(apkFile)
-            } catch (t: Throwable) {
-                _uiState.update {
-                    it.copy(
-                        isDownloadingUpdate = false,
-                        updateDownloadProgress = 0f,
-                        updateStatusNote = "Update failed: ${t.message ?: "download error"}"
-                    )
-                }
-            }
-        }
-    }
-
     // -----------------------------------------------------------------------------------------
-    // Debug-Build-Only Branch OTA Switcher (hidden & no-op in release builds)
+    // Debug-Build-Only Branch Hot-Swap Switcher (hidden & no-op in release builds)
     // -----------------------------------------------------------------------------------------
 
     fun refreshDebugBranches() {
-        if (!BuildConfig.DEBUG || _uiState.value.isLoadingDebugBranches) return
+        if (!isDebugHost() || _uiState.value.isLoadingDebugBranches) return
         val app = getApplication<Application>()
         viewModelScope.launch {
             val token = withContext(Dispatchers.IO) { DebugTokenStore.loadToken(app) }
@@ -1126,7 +1199,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun savePromoteToken(rawToken: String) {
-        if (!BuildConfig.DEBUG) return
+        if (!isDebugHost()) return
         val app = getApplication<Application>()
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
@@ -1145,7 +1218,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun clearPromoteToken() {
-        if (!BuildConfig.DEBUG) return
+        if (!isDebugHost()) return
         val app = getApplication<Application>()
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
@@ -1162,7 +1235,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun promoteOrRejectQueueHead(build: DebugBranchBuild, action: PromoteAction) {
-        if (!BuildConfig.DEBUG) return
+        if (!isDebugHost()) return
         if (_uiState.value.promotingBranchName != null) return
         val cur = _uiState.value
         val expectedSha = build.manifest?.commitSha?.takeIf { it.isNotBlank() } ?: build.headSha
@@ -1222,51 +1295,43 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun downloadAndInstallBranchBuild(
-        build: DebugBranchBuild,
-        onReadyToInstall: (File) -> Unit
-    ) {
-        if (!BuildConfig.DEBUG) return
-        val manifest = build.manifest ?: return
+    fun hotSwapToDebugBranch(build: DebugBranchBuild) {
+        if (!isDebugHost()) return
+        val controller = hotSwapController ?: return
+        val hotJson = build.hotManifestJson
+        if (hotJson.isNullOrBlank()) {
+            _uiState.update {
+                it.copy(debugBranchError = "Branch ${build.branch} does not have a signed hot-swap .dex bundle yet")
+            }
+            return
+        }
         if (_uiState.value.downloadingBranchName != null) return
 
-        viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    downloadingBranchName = build.branch,
-                    branchDownloadProgress = 0f,
-                    debugBranchError = null
-                )
-            }
-            try {
-                val apkFile = withContext(Dispatchers.IO) {
-                    val otaDir = File(getApplication<Application>().cacheDir, "ota")
-                    OtaUpdateManager.downloadAndVerifyApk(
-                        manifest = manifest,
-                        targetDir = otaDir,
-                        onProgress = { progress ->
-                            _uiState.update { it.copy(branchDownloadProgress = progress) }
-                        },
-                        allowHeadFallback = false
-                    )
-                }
-                _uiState.update {
-                    it.copy(
-                        downloadingBranchName = null,
-                        branchDownloadProgress = 1f,
-                        statusMessage = "Verified ${build.branch} (v${manifest.versionName} · b${manifest.versionCode})"
-                    )
-                }
-                onReadyToInstall(apkFile)
-            } catch (t: Throwable) {
-                _uiState.update {
-                    it.copy(
-                        downloadingBranchName = null,
-                        branchDownloadProgress = 0f,
-                        debugBranchError = "Branch OTA failed for ${build.branch}: ${t.message ?: "download error"}"
-                    )
-                }
-            }
+        _uiState.update {
+            it.copy(
+                downloadingBranchName = build.branch,
+                branchDownloadProgress = 0f,
+                debugBranchError = null,
+                promoteStatusMessage = null
+            )
         }
+        controller.hotSwapToDebugBranch(
+            branch = build.branch,
+            manifestJson = hotJson,
+            onProgress = { progress ->
+                _uiState.update { it.copy(branchDownloadProgress = progress) }
+            },
+            onResult = { success, message ->
+                _uiState.update {
+                    it.copy(
+                        downloadingBranchName = null,
+                        branchDownloadProgress = if (success) 1f else 0f,
+                        debugBranchError = if (success) null else message,
+                        promoteStatusMessage = if (success) message else null,
+                        statusMessage = message
+                    )
+                }
+            }
+        )
     }
 }

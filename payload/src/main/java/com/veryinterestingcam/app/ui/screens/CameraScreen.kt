@@ -275,6 +275,7 @@ fun CameraScreen(
                 onClick = onToggleZebra
             )
             val showUpdateBadge = state.majorUpdateRequired ||
+                !state.pendingHotReleaseVersion.isNullOrBlank() ||
                 (state.liveFeatureFlags.showMinorOtaBadge && state.availableUpdate != null)
             PhysicalToggleButton(
                 label = if (showUpdateBadge) "OTA!" else "OTA",

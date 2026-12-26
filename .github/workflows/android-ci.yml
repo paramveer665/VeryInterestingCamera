@@ -7,6 +7,7 @@ on:
       - "assets/releases/**"
       - "assets/live/**"
       - "assets/debug/**"
+      - "assets/hot/**"
   pull_request:
   workflow_dispatch:
 
@@ -19,7 +20,7 @@ concurrency:
 
 jobs:
   build-and-test:
-    name: Test, Lint, Build & OTA Publish
+    name: Test, Lint, Build & Pure-OTA Publish
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
@@ -67,14 +68,18 @@ jobs:
           path: ~/.android/debug.keystore
           key: android-ota-debug-keystore-v1
 
-      - name: Resolve monotonic OTA versionCode & versionName
+      - name: Resolve monotonic OTA versionCode, versionName & SHELL_ABI_VERSION
         run: |
           python3 - <<'PY'
           import json, os, re
 
           gradle = open("app/build.gradle.kts", encoding="utf-8").read()
           m = re.search(r'APP_VERSION_NAME.*\?:\s*"([^"]+)"', gradle)
-          version = m.group(1) if m else "1.0.0"
+          version = m.group(1) if m else "1.3.0"
+
+          host_kt = open("host-api/src/main/java/com/veryinterestingcam/host/HostContract.kt", encoding="utf-8").read()
+          abi_m = re.search(r'SHELL_ABI_VERSION\s*:\s*Int\s*=\s*(\d+)', host_kt)
+          shell_abi = int(abi_m.group(1)) if abi_m else 1
 
           prev = 1
           manifest_path = "assets/releases/latest.json"
@@ -91,17 +96,34 @@ jobs:
               env.write(f"VERSION={version}\n")
               env.write(f"APP_VERSION_NAME={version}\n")
               env.write(f"APP_VERSION_CODE={next_code}\n")
+              env.write(f"SHELL_ABI_VERSION={shell_abi}\n")
               env.write(f"BUILD_BRANCH={os.environ.get('GITHUB_REF_NAME', 'local')}\n")
-          print(f"Resolved OTA build: v{version} (versionCode={next_code}, prev={prev}, branch={os.environ.get('GITHUB_REF_NAME', 'local')})")
+          print(f"Resolved build: v{version} (code={next_code}, shellAbi={shell_abi}, branch={os.environ.get('GITHUB_REF_NAME', 'local')})")
           PY
           echo "BUILD_COMMIT_SHA=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
           echo "BUILD_TIME_UTC=$(date -u +"%Y-%m-%dT%H:%M:%SZ")" >> "$GITHUB_ENV"
 
-      - name: Run JVM unit tests
-        run: ./gradlew testDebugUnitTest --stacktrace
+      - name: Run JVM unit tests (payload + sideload + play)
+        run: |
+          set -o pipefail
+          rm -f /tmp/ci-step.log
+          if ! ./gradlew :payload:testDebugUnitTest :app:testSideloadDebugUnitTest :app:testPlayDebugUnitTest --stacktrace 2>&1 | tee /tmp/ci-step.log; then
+            grep -E "^(e: |FAILURE:|> Task .* FAILED|.*Exception:|.*Error:)" /tmp/ci-step.log | head -n 40 | while IFS= read -r line; do
+              echo "::error title=Unit Tests::$line"
+            done
+            exit 1
+          fi
 
-      - name: Run Android Lint
-        run: ./gradlew lintDebug --stacktrace
+      - name: Run Android Lint (sideload + play)
+        run: |
+          set -o pipefail
+          rm -f /tmp/ci-step.log
+          if ! ./gradlew :app:lintSideloadDebug :app:lintPlayDebug --stacktrace 2>&1 | tee /tmp/ci-step.log; then
+            grep -E "^(e: |FAILURE:|> Task .* FAILED|.*Exception:|.*Error:|.*Fatal:)" /tmp/ci-step.log | head -n 40 | while IFS= read -r line; do
+              echo "::error title=Android Lint::$line"
+            done
+            exit 1
+          fi
 
       - name: Annotate Lint Errors on Failure
         if: failure()
@@ -113,21 +135,51 @@ jobs:
             done
           fi
 
-      - name: Build Debug & Release APKs
-        run: ./gradlew assembleDebug assembleRelease --stacktrace
+      - name: Verify Play flavor contains zero dynamic classloader or sideload install code
+        run: |
+          if grep -rnE "DexClassLoader|InMemoryDexClassLoader|REQUEST_INSTALL_PACKAGES|UPDATE_PACKAGES_WITHOUT_USER_ACTION" app/src/play/ app/src/main/AndroidManifest.xml; then
+            echo "::error::Play flavor or main manifest must not include dynamic classloader or sideload install permissions."
+            exit 1
+          fi
+          echo "Play flavor cleanliness verified."
 
-      - name: Upload Debug APK
+      - name: Build Hot-Swap DEX & Flavor APKs
+        run: |
+          set -o pipefail
+          rm -f /tmp/ci-step.log
+          if ! ./gradlew :payload:buildHotPayloadDex :app:assembleSideloadDebug :app:assembleSideloadRelease :app:assemblePlayRelease --stacktrace 2>&1 | tee /tmp/ci-step.log; then
+            grep -E "^(e: |FAILURE:|> Task .* FAILED|.*Exception:|.*Error:)" /tmp/ci-step.log | head -n 40 | while IFS= read -r line; do
+              echo "::error title=Build::$line"
+            done
+            exit 1
+          fi
+
+      - name: Upload Sideload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: VeryInterestingCamera-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: VeryInterestingCamera-sideload-debug-apk
+          path: app/build/outputs/apk/sideload/debug/*.apk
           retention-days: 30
 
-      - name: Upload Release APK
+      - name: Upload Sideload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: VeryInterestingCamera-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          name: VeryInterestingCamera-sideload-release-apk
+          path: app/build/outputs/apk/sideload/release/*.apk
+          retention-days: 30
+
+      - name: Upload Play Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: VeryInterestingCamera-play-release-apk
+          path: app/build/outputs/apk/play/release/*.apk
+          retention-days: 30
+
+      - name: Upload Hot-Swap Payload DEX
+        uses: actions/upload-artifact@v4
+        with:
+          name: VeryInterestingCamera-payload-dex
+          path: payload/build/outputs/hot/payload.dex
           retention-days: 30
 
       - name: Upload Unit Test Results
@@ -135,7 +187,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: unit-test-results
-          path: app/build/test-results/testDebugUnitTest/
+          path: |
+            payload/build/test-results/testDebugUnitTest/
+            app/build/test-results/testSideloadDebugUnitTest/
+            app/build/test-results/testPlayDebugUnitTest/
           retention-days: 30
 
       - name: Upload Android Lint Report
@@ -143,17 +198,24 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: android-lint-report
-          path: app/build/reports/lint-results-debug.html
+          path: app/build/reports/lint-results-*.html
           retention-days: 30
 
-      - name: Archive Debug Branch OTA & (on default branch) Release OTA
+      - name: Sign & Publish Hot-Swap Bundles (and gated Shell APKs on ABI bump)
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          OTA_SIGNING_PRIVATE_KEY: ${{ secrets.OTA_SIGNING_PRIVATE_KEY }}
         run: |
-          set -e
+          set -euo pipefail
           DEFAULT_BRANCH="feat/very-interesting-camera"
           IS_DEFAULT_BRANCH="false"
           if [ "${GITHUB_REF_NAME}" = "${DEFAULT_BRANCH}" ]; then
             IS_DEFAULT_BRANCH="true"
+          fi
+
+          if [ -z "${OTA_SIGNING_PRIVATE_KEY}" ]; then
+            echo "::error::OTA_SIGNING_PRIVATE_KEY secret is required to sign hot-swap .dex bundles."
+            exit 1
           fi
 
           COMMIT_SHA=$(git rev-parse --short=7 HEAD)
@@ -172,20 +234,22 @@ jobs:
               DEFAULT_HEAD=$(git rev-parse "origin/${DEFAULT_BRANCH}")
               if [ -n "${BASE_SHA}" ]; then
                 BASE_COMMIT_SHA=$(echo "${BASE_SHA}" | cut -c1-7)
-                # Preserve existing queueCreatedAtUtc when iterating on the same branch
                 EXISTING_Q=""
-                if [ -f "assets/debug/latest.json" ]; then
-                  EXISTING_Q=$(python3 - <<'PYQ'
-          import json, os
+                for qpath in "assets/hot/debug/latest.json" "assets/debug/latest.json"; do
+                  if [ -f "${qpath}" ]; then
+                    EXISTING_Q=$(python3 - "${qpath}" <<'PYQ'
+          import json, os, sys
           try:
-              d = json.load(open("assets/debug/latest.json", encoding="utf-8"))
+              d = json.load(open(sys.argv[1], encoding="utf-8"))
               if d.get("branch") == os.environ.get("GITHUB_REF_NAME"):
                   print(d.get("queueCreatedAtUtc", ""))
           except Exception:
               pass
           PYQ
-                  )
-                fi
+                    )
+                    if [ -n "${EXISTING_Q}" ]; then break; fi
+                  fi
+                done
                 if [ -n "${EXISTING_Q}" ]; then
                   QUEUE_CREATED_AT_UTC="${EXISTING_Q}"
                 else
@@ -207,98 +271,177 @@ jobs:
             fi
           fi
 
-          DEBUG_DEST="assets/debug"
-          DEBUG_APK_NAME="VeryInterestingCamera-debug.apk"
-          DEBUG_APK_PATH="${DEBUG_DEST}/${DEBUG_APK_NAME}"
-          mkdir -p "$DEBUG_DEST"
-          cp app/build/outputs/apk/debug/app-debug.apk "$DEBUG_APK_PATH"
-          (cd "$DEBUG_DEST" && sha256sum "$DEBUG_APK_NAME" > SHA256SUMS.txt)
+          # Determine if full Shell APKs must be committed into git (only on SHELL_ABI_VERSION bump)
+          PUBLISH_SHELL_APKS=$(python3 - <<'PYG'
+          import json, os
+          current_abi = int(os.environ["SHELL_ABI_VERSION"])
+          is_default = os.environ["GITHUB_REF_NAME"] == "feat/very-interesting-camera"
+          manifest_path = "assets/releases/latest.json" if is_default else "assets/debug/latest.json"
+          recorded_abi = 0
+          if os.path.isfile(manifest_path):
+              try:
+                  recorded_abi = int(json.load(open(manifest_path, encoding="utf-8")).get("shellAbiVersion", 0))
+              except Exception:
+                  recorded_abi = 0
+          print("true" if current_abi > recorded_abi else "false")
+          PYG
+          )
+          echo "PUBLISH_SHELL_APKS=${PUBLISH_SHELL_APKS} (SHELL_ABI_VERSION=${SHELL_ABI_VERSION})"
 
-          DEST="assets/releases/v${VERSION}"
-          APK_NAME="VeryInterestingCamera-v${VERSION}-release.apk"
-          APK_PATH="${DEST}/${APK_NAME}"
+          HOT_KEY_DIR=$(mktemp -d)
+          chmod 700 "$HOT_KEY_DIR"
+          trap 'rm -rf "$HOT_KEY_DIR"' EXIT
+          printf '%s\n' "$OTA_SIGNING_PRIVATE_KEY" > "$HOT_KEY_DIR/priv.pem"
+          chmod 600 "$HOT_KEY_DIR/priv.pem"
+
+          # Extract embedded SPKI public key from HotBundleCrypto.kt to self-verify every signature
+          python3 - "$HOT_KEY_DIR/pub.pem" <<'PYPUB'
+          import re, sys, textwrap
+          src = open("app/src/sideload/java/com/veryinterestingcam/app/hotswap/HotBundleCrypto.kt", encoding="utf-8").read()
+          m = re.search(r'PUBLIC_KEY_SPKI_BASE64\s*:\s*String\s*=\s*"([^"]+)"', src)
+          if not m:
+              raise RuntimeError("Could not locate PUBLIC_KEY_SPKI_BASE64 in HotBundleCrypto.kt")
+          b64 = m.group(1)
+          pem = "-----BEGIN PUBLIC KEY-----\n" + "\n".join(textwrap.wrap(b64, 64)) + "\n-----END PUBLIC KEY-----\n"
+          open(sys.argv[1], "w", encoding="utf-8").write(pem)
+          PYPUB
+
+          PAYLOAD_DEX="payload/build/outputs/hot/payload.dex"
+          DEX_SHA=$(sha256sum "$PAYLOAD_DEX" | awk '{print tolower($1)}')
+          DEX_SIZE=$(stat -c%s "$PAYLOAD_DEX")
+
+          sign_and_write_manifest() {
+            local channel="$1"
+            local out_dir="$2"
+            local dex_path="${out_dir}/payload.dex"
+            mkdir -p "$out_dir"
+            cp "$PAYLOAD_DEX" "$dex_path"
+
+            local canonical="vicam-hot-v1|channel=${channel}|branch=${GITHUB_REF_NAME}|commit=${COMMIT_SHA}|version=${VERSION}|build=${APP_VERSION_CODE}|minShellAbi=${SHELL_ABI_VERSION}|size=${DEX_SIZE}|sha256=${DEX_SHA}"
+            printf '%s' "$canonical" > "$HOT_KEY_DIR/canonical.txt"
+            openssl dgst -sha256 -sign "$HOT_KEY_DIR/priv.pem" -out "$HOT_KEY_DIR/sig.der" "$HOT_KEY_DIR/canonical.txt"
+            openssl dgst -sha256 -verify "$HOT_KEY_DIR/pub.pem" -signature "$HOT_KEY_DIR/sig.der" "$HOT_KEY_DIR/canonical.txt" >/dev/null
+            local sig_b64
+            sig_b64=$(base64 -w 0 "$HOT_KEY_DIR/sig.der")
+
+            export _CH="$channel" _DEX_PATH="$dex_path" _DEX_SHA="$DEX_SHA" _DEX_SIZE="$DEX_SIZE" _SIG_B64="$sig_b64"
+            export DEFAULT_BRANCH COMMIT_SHA BUILT_AT RELEASE_NOTES BASE_COMMIT_SHA QUEUE_CREATED_AT_UTC QUEUE_STATE
+            python3 - <<'PYM'
+          import json, os, urllib.parse
+          branch = os.environ["GITHUB_REF_NAME"]
+          encoded_branch = urllib.parse.quote(branch, safe="")
+          dex_path = os.environ["_DEX_PATH"]
+          manifest = {
+              "schemaVersion": 1,
+              "channel": os.environ["_CH"],
+              "branch": branch,
+              "commitSha": os.environ["COMMIT_SHA"],
+              "versionName": os.environ["VERSION"],
+              "buildNumber": int(os.environ["APP_VERSION_CODE"]),
+              "builtAtUtc": os.environ["BUILT_AT"],
+              "minShellAbiVersion": int(os.environ["SHELL_ABI_VERSION"]),
+              "dexPath": dex_path,
+              "dexUrl": f"https://raw.githubusercontent.com/paramveer665/VeryInterestingCamera/{encoded_branch}/{dex_path}",
+              "sha256": os.environ["_DEX_SHA"],
+              "sizeBytes": int(os.environ["_DEX_SIZE"]),
+              "signature": os.environ["_SIG_B64"],
+              "releaseNotes": os.environ["RELEASE_NOTES"],
+              "queueCreatedAtUtc": os.environ["QUEUE_CREATED_AT_UTC"],
+              "baseBranch": os.environ["DEFAULT_BRANCH"],
+              "baseCommitSha": os.environ["BASE_COMMIT_SHA"],
+              "queueState": os.environ["QUEUE_STATE"],
+          }
+          with open(os.path.join(os.path.dirname(dex_path), "latest.json"), "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+          print(f"Signed & verified hot-swap manifest ({manifest['channel']}): {manifest['sizeBytes']} bytes sha={manifest['sha256'][:12]}...")
+          PYM
+          }
+
+          # Always publish signed Debug hot-swap bundle (~400 KB)
+          sign_and_write_manifest "debug" "assets/hot/debug"
+
           if [ "${IS_DEFAULT_BRANCH}" = "true" ]; then
-            mkdir -p "$DEST"
-            cp app/build/outputs/apk/release/app-release.apk "$APK_PATH"
-            (cd "$DEST" && sha256sum "$APK_NAME" > SHA256SUMS.txt)
+            # Always publish signed Release hot-swap bundle & bump silent live config
+            sign_and_write_manifest "release" "assets/hot/release"
+
+            export COMMIT_SHA BUILT_AT RELEASE_NOTES
+            python3 - <<'PYL'
+          import json, os
+          live_path = "assets/live/config.json"
+          os.makedirs(os.path.dirname(live_path), exist_ok=True)
+          live_cfg = {}
+          if os.path.isfile(live_path):
+              try:
+                  live_cfg = json.load(open(live_path, encoding="utf-8"))
+              except Exception:
+                  live_cfg = {}
+          live_cfg["configVersion"] = int(live_cfg.get("configVersion", 0)) + 1
+          live_cfg.setdefault("minNativeVersionCode", 1)
+          live_cfg["updatedAtUtc"] = os.environ["BUILT_AT"]
+          live_cfg["commitSha"] = os.environ["COMMIT_SHA"]
+          live_cfg["note"] = os.environ["RELEASE_NOTES"]
+          live_cfg.setdefault("tuning", {
+              "dialPxPerDetent": 34.0,
+              "meterIntervalMs": 160,
+              "highlightProtectBiasEv": 0.5,
+              "defaultJpegQuality": 95,
+          })
+          live_cfg.setdefault("featureFlags", {
+              "hapticsEnabled": True,
+              "defaultHighlightProtect": False,
+              "defaultHistogramEnabled": False,
+              "defaultZebraEnabled": False,
+              "showMinorOtaBadge": False,
+          })
+          live_cfg.setdefault("remotePresets", [])
+          live_cfg.setdefault("shaders", {"gradeFunctionsGlsl": None})
+          with open(live_path, "w", encoding="utf-8") as f:
+              json.dump(live_cfg, f, indent=2)
+              f.write("\n")
+          PYL
           fi
 
-          export DEFAULT_BRANCH IS_DEFAULT_BRANCH DEST APK_NAME APK_PATH DEBUG_DEST DEBUG_APK_NAME DEBUG_APK_PATH COMMIT_SHA BUILT_AT RELEASE_NOTES BASE_COMMIT_SHA QUEUE_CREATED_AT_UTC QUEUE_STATE
+          # Publish full Shell APKs ONLY when SHELL_ABI_VERSION bumps (rare!)
+          if [ "${PUBLISH_SHELL_APKS}" = "true" ]; then
+            DEBUG_DEST="assets/debug"
+            DEBUG_APK_NAME="VeryInterestingCamera-debug.apk"
+            DEBUG_APK_PATH="${DEBUG_DEST}/${DEBUG_APK_NAME}"
+            mkdir -p "$DEBUG_DEST"
+            cp app/build/outputs/apk/sideload/debug/app-sideload-debug.apk "$DEBUG_APK_PATH"
+            (cd "$DEBUG_DEST" && sha256sum "$DEBUG_APK_NAME" > SHA256SUMS.txt)
 
-          python3 - <<'PY'
+            DEST="assets/releases/v${VERSION}"
+            APK_NAME="VeryInterestingCamera-v${VERSION}-release.apk"
+            APK_PATH="${DEST}/${APK_NAME}"
+            if [ "${IS_DEFAULT_BRANCH}" = "true" ]; then
+              mkdir -p "$DEST"
+              cp app/build/outputs/apk/sideload/release/app-sideload-release.apk "$APK_PATH"
+              (cd "$DEST" && sha256sum "$APK_NAME" > SHA256SUMS.txt)
+            fi
+
+            export DEFAULT_BRANCH IS_DEFAULT_BRANCH DEST APK_NAME APK_PATH DEBUG_DEST DEBUG_APK_NAME DEBUG_APK_PATH COMMIT_SHA BUILT_AT RELEASE_NOTES BASE_COMMIT_SHA QUEUE_CREATED_AT_UTC QUEUE_STATE
+            python3 - <<'PYA'
           import json, os, urllib.parse
-
           branch = os.environ["GITHUB_REF_NAME"]
           default_branch = os.environ["DEFAULT_BRANCH"]
           is_default = os.environ["IS_DEFAULT_BRANCH"] == "true"
           version = os.environ["VERSION"]
           version_code = int(os.environ["APP_VERSION_CODE"])
+          shell_abi = int(os.environ["SHELL_ABI_VERSION"])
           commit_sha = os.environ["COMMIT_SHA"]
           built_at = os.environ["BUILT_AT"]
           release_notes = os.environ["RELEASE_NOTES"]
 
-          live_path = "assets/live/config.json"
-          min_native = 1
-          if os.path.isfile(live_path):
-              try:
-                  min_native = int(json.load(open(live_path, encoding="utf-8")).get("minNativeVersionCode", 1))
-              except Exception:
-                  min_native = 1
-
           if is_default:
               apk_path = os.environ["APK_PATH"]
               dest = os.environ["DEST"]
-              sha_line = open(os.path.join(dest, "SHA256SUMS.txt"), encoding="utf-8").read().strip()
-              sha256 = sha_line.split()[0]
+              sha256 = open(os.path.join(dest, "SHA256SUMS.txt"), encoding="utf-8").read().strip().split()[0]
               size_bytes = os.path.getsize(apk_path)
-
-              os.makedirs(os.path.dirname(live_path), exist_ok=True)
-              live_cfg = {}
-              if os.path.isfile(live_path):
-                  try:
-                      live_cfg = json.load(open(live_path, encoding="utf-8"))
-                  except Exception:
-                      live_cfg = {}
-
-              live_version = int(live_cfg.get("configVersion", 0)) + 1
-              min_native = int(live_cfg.get("minNativeVersionCode", 1))
-              live_cfg["configVersion"] = live_version
-              live_cfg["minNativeVersionCode"] = min_native
-              live_cfg["updatedAtUtc"] = built_at
-              live_cfg["commitSha"] = commit_sha
-              live_cfg["note"] = release_notes
-              live_cfg.setdefault("tuning", {
-                  "dialPxPerDetent": 34.0,
-                  "meterIntervalMs": 160,
-                  "highlightProtectBiasEv": 0.5,
-                  "defaultJpegQuality": 95,
-              })
-              live_cfg.setdefault("featureFlags", {
-                  "hapticsEnabled": True,
-                  "defaultHighlightProtect": False,
-                  "defaultHistogramEnabled": False,
-                  "defaultZebraEnabled": False,
-                  "showMinorOtaBadge": False,
-              })
-              live_cfg.setdefault("remotePresets", [])
-              live_cfg.setdefault("shaders", {"gradeFunctionsGlsl": None})
-
-              with open(live_path, "w", encoding="utf-8") as f:
-                  json.dump(live_cfg, f, indent=2)
-                  f.write("\n")
-
-              prev_version_name = None
-              latest_path = "assets/releases/latest.json"
-              if os.path.isfile(latest_path):
-                  try:
-                      prev_version_name = json.load(open(latest_path, encoding="utf-8")).get("versionName")
-                  except Exception:
-                      prev_version_name = None
-              is_major = (prev_version_name is not None and prev_version_name != version)
-
               manifest = {
                   "versionCode": version_code,
                   "versionName": version,
+                  "shellAbiVersion": shell_abi,
                   "channel": "ci",
                   "commitSha": commit_sha,
                   "builtAtUtc": built_at,
@@ -308,16 +451,13 @@ jobs:
                   "sha256": sha256,
                   "sizeBytes": size_bytes,
                   "releaseNotes": release_notes,
-                  "majorNativeUpdate": is_major,
-                  "minNativeVersionCode": min_native,
+                  "majorNativeUpdate": True,
+                  "minNativeVersionCode": version_code,
               }
-              with open(latest_path, "w", encoding="utf-8") as f:
+              with open("assets/releases/latest.json", "w", encoding="utf-8") as f:
                   json.dump(manifest, f, indent=2)
                   f.write("\n")
-              print("Live config:", json.dumps({"configVersion": live_version, "minNativeVersionCode": min_native}))
-              print("OTA manifest:", json.dumps(manifest, indent=2))
 
-          # Per-branch Debug OTA manifest (no merge needed to test any feat/* or bug/* branch)
           debug_dest = os.environ["DEBUG_DEST"]
           debug_apk_path = os.environ["DEBUG_APK_PATH"]
           debug_sha = open(os.path.join(debug_dest, "SHA256SUMS.txt"), encoding="utf-8").read().strip().split()[0]
@@ -326,6 +466,7 @@ jobs:
           debug_manifest = {
               "versionCode": version_code,
               "versionName": version,
+              "shellAbiVersion": shell_abi,
               "channel": "debug",
               "commitSha": commit_sha,
               "builtAtUtc": built_at,
@@ -336,7 +477,7 @@ jobs:
               "sizeBytes": debug_size,
               "releaseNotes": release_notes,
               "majorNativeUpdate": False,
-              "minNativeVersionCode": min_native,
+              "minNativeVersionCode": 1,
               "queueCreatedAtUtc": os.environ["QUEUE_CREATED_AT_UTC"],
               "baseBranch": default_branch,
               "baseCommitSha": os.environ["BASE_COMMIT_SHA"],
@@ -345,49 +486,29 @@ jobs:
           with open(os.path.join(debug_dest, "latest.json"), "w", encoding="utf-8") as f:
               json.dump(debug_manifest, f, indent=2)
               f.write("\n")
-          print("Debug OTA manifest:", json.dumps(debug_manifest, indent=2))
-          PY
-
-          if [ "${IS_DEFAULT_BRANCH}" = "true" ]; then
-            SHA_PREFIX=$(cut -d' ' -f1 "$DEST/SHA256SUMS.txt" | cut -c1-12)
-            {
-              echo "# Versioned Release APKs & Live OTA Feed"
-              echo ""
-              echo "Direct downloads and Over-The-Air (OTA) update feed for **VeryInteresting Camera** (automatically updated by GitHub Actions CI/CD)."
-              echo ""
-              echo "- **Latest OTA Build**: \`v${VERSION}\` (build \`${APP_VERSION_CODE}\`, commit \`${COMMIT_SHA}\`, SHA-256 \`${SHA_PREFIX}...\`)"
-              echo "- **OTA Manifest Endpoint**: [\`latest.json\`](latest.json)"
-              echo "- **Silent Live Sync Endpoint**: [\`assets/live/config.json\`](../live/config.json)"
-              echo "- **Debug Branch OTA Endpoint**: [\`assets/debug/latest.json\`](../debug/latest.json)"
-              echo ""
-              echo "| Version | APK | Size | SHA-256 (prefix) | Checksums |"
-              echo "| :--- | :--- | :--- | :--- | :--- |"
-              for apk in $(ls -1 assets/releases/v*/VeryInterestingCamera-*-release.apk 2>/dev/null | sort -Vr); do
-                dir=$(dirname "$apk")
-                ver=$(basename "$dir")
-                file=$(basename "$apk")
-                bytes=$(stat -c%s "$apk")
-                mb=$(awk "BEGIN {printf \"%.2f MB\", $bytes / 1048576}")
-                sha=$(cut -d' ' -f1 "$dir/SHA256SUMS.txt" 2>/dev/null | cut -c1-12 || echo "n/a")
-                echo "| \`${ver}\` | [${file}](${ver}/${file}) | ${mb} | \`${sha}...\` | [SHA256SUMS.txt](${ver}/SHA256SUMS.txt) |"
-              done
-            } > assets/releases/README.md
+          PYA
           fi
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if [ "${IS_DEFAULT_BRANCH}" = "true" ]; then
-            git add assets/releases/ assets/live/ assets/debug/
+            git add assets/hot/ assets/live/
+            if [ "${PUBLISH_SHELL_APKS}" = "true" ]; then
+              git add assets/releases/ assets/debug/
+            fi
           else
-            git add assets/debug/
+            git add assets/hot/debug/
+            if [ "${PUBLISH_SHELL_APKS}" = "true" ]; then
+              git add assets/debug/
+            fi
           fi
           if git diff --cached --quiet; then
             echo "No changes to publish."
           else
             if [ "${IS_DEFAULT_BRANCH}" = "true" ]; then
-              git commit -m "chore(live-sync): publish v${VERSION} build ${APP_VERSION_CODE} & debug branch OTA [skip ci]"
+              git commit -m "chore(hot-ota): publish v${VERSION} build ${APP_VERSION_CODE} (abi=${SHELL_ABI_VERSION}, shellApk=${PUBLISH_SHELL_APKS}) [skip ci]"
             else
-              git commit -m "chore(debug-ota): publish ${GITHUB_REF_NAME} build ${APP_VERSION_CODE} (${QUEUE_STATE}) [skip ci]"
+              git commit -m "chore(hot-debug-ota): publish ${GITHUB_REF_NAME} build ${APP_VERSION_CODE} (${QUEUE_STATE}, shellApk=${PUBLISH_SHELL_APKS}) [skip ci]"
             fi
             git pull --rebase origin "${GITHUB_REF_NAME}"
             git push origin "HEAD:${GITHUB_REF_NAME}"

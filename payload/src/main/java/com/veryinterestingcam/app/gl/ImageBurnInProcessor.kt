@@ -33,7 +33,8 @@ object ImageBurnInProcessor {
         lut3D: Lut3D?,
         digitalEvFallback: Float = 0f,
         highlightProtect: Boolean = false,
-        timestampMs: Long = System.currentTimeMillis()
+        timestampMs: Long = System.currentTimeMillis(),
+        gradeFunctionsGlslOverride: String? = null
     ): Bitmap {
         val effectiveGrade = preset.grade.copy(
             exposureEv = (preset.grade.exposureEv + digitalEvFallback).coerceIn(-2f, 2f)
@@ -46,7 +47,8 @@ object ImageBurnInProcessor {
                 lut3D = lut3D,
                 targetAspect = preset.cameraSettings.aspectRatio.targetAspectFor(sourceBitmap.width, sourceBitmap.height),
                 grainSeed = (timestampMs % 997L).toFloat() * 0.71f,
-                highlightProtect = highlightProtect
+                highlightProtect = highlightProtect,
+                gradeFunctionsGlslOverride = gradeFunctionsGlslOverride
             )
         } catch (_: Throwable) {
             // Safe fallback so shutter capture never fails on eccentric emulator/vendor drivers
@@ -77,7 +79,8 @@ object ImageBurnInProcessor {
         lut3D: Lut3D?,
         targetAspect: Float,
         grainSeed: Float,
-        highlightProtect: Boolean
+        highlightProtect: Boolean,
+        gradeFunctionsGlslOverride: String? = null
     ): Bitmap {
         val srcW = source.width
         val srcH = source.height
@@ -236,10 +239,18 @@ object ImageBurnInProcessor {
                 throw RuntimeException("Offscreen FBO incomplete")
             }
 
-            program = ShaderSources.linkProgram(
-                ShaderSources.STILL_VERTEX_SHADER,
-                ShaderSources.STILL_FRAGMENT_SHADER
-            )
+            val desiredFrag = ShaderSources.buildStillFragmentShader(gradeFunctionsGlslOverride)
+            program = try {
+                ShaderSources.linkProgram(
+                    ShaderSources.STILL_VERTEX_SHADER,
+                    desiredFrag
+                )
+            } catch (_: Throwable) {
+                ShaderSources.linkProgram(
+                    ShaderSources.STILL_VERTEX_SHADER,
+                    ShaderSources.STILL_FRAGMENT_SHADER
+                )
+            }
             val binder = GradeUniformBinder(program)
 
             GLES30.glViewport(0, 0, outW, outH)

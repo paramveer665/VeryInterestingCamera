@@ -72,7 +72,8 @@ fun DebugVersionScreen(
     onApproveBranch: (DebugBranchBuild) -> Unit = {},
     onRejectBranch: (DebugBranchBuild) -> Unit = {},
     onSavePromoteToken: (String) -> Unit = {},
-    onClearPromoteToken: () -> Unit = {}
+    onClearPromoteToken: () -> Unit = {},
+    onResetToBuiltIn: () -> Unit = {}
 ) {
     var showTokenDialog by remember { mutableStateOf(false) }
     var pendingConfirm by remember { mutableStateOf<Pair<DebugBranchBuild, PromoteAction>?>(null) }
@@ -105,15 +106,15 @@ fun DebugVersionScreen(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "DEBUG · FIFO QUEUE & OTA",
+                    text = "DEBUG · HOT-SWAP & FIFO QUEUE",
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
                     color = ViColors.AmberLed,
-                    letterSpacing = 1.sp
+                    letterSpacing = 0.8.sp
                 )
                 Text(
-                    text = "First-come first-approve · iterate freely before promoting",
+                    text = "Pure in-app .dex hot-swap · zero APK reinstalls",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 9.sp,
                     color = ViColors.AluminumMuted,
@@ -163,19 +164,20 @@ fun DebugVersionScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
+                val modeLabel = if (state.activePayloadIsBuiltIn) "BUILT-IN" else "HOT-SWAP .DEX"
                 Text(
-                    text = "INSTALLED DEBUG BUILD",
+                    text = "ACTIVE PAYLOAD · $modeLabel",
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
                     fontSize = 10.sp,
-                    color = ViColors.AmberLed,
-                    letterSpacing = 1.sp
+                    color = if (state.activePayloadIsBuiltIn) ViColors.AmberLed else ViColors.ReadySage,
+                    letterSpacing = 0.8.sp
                 )
                 Text(
-                    text = "v${state.installedVersionName} · b${state.installedVersionCode}",
+                    text = "v${state.installedVersionName} · b${state.installedVersionCode} · ABI v${state.shellAbiVersion}",
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     color = ViColors.CeramicWhite
                 )
             }
@@ -207,13 +209,32 @@ fun DebugVersionScreen(
                 } else {
                     Spacer(Modifier.width(1.dp))
                 }
-                Text(
-                    text = if (state.hasPromoteToken) "PAT: SET" else "PAT: NOT SET",
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 8.sp,
-                    color = if (state.hasPromoteToken) ViColors.ReadySage else ViColors.SignalOrange
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!state.activePayloadIsBuiltIn && !state.isPlayFlavor) {
+                        Text(
+                            text = "RESET",
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 8.5.sp,
+                            color = ViColors.SignalOrange,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .border(1.dp, ViColors.SignalOrange.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+                                .clickable(onClick = onResetToBuiltIn)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    Text(
+                        text = if (state.hasPromoteToken) "PAT: SET" else "PAT: NOT SET",
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 8.sp,
+                        color = if (state.hasPromoteToken) ViColors.ReadySage else ViColors.SignalOrange
+                    )
+                }
             }
         }
 
@@ -301,6 +322,7 @@ fun DebugVersionScreen(
                     val isPromotingThis = state.promotingBranchName == item.branch
                     BranchBuildCard(
                         build = item,
+                        shellAbiVersion = state.shellAbiVersion,
                         installedVersionCode = state.installedVersionCode,
                         installedBranch = state.installedBranch,
                         installedCommitSha = state.installedCommitSha,
@@ -454,6 +476,7 @@ fun DebugVersionScreen(
 @Composable
 private fun BranchBuildCard(
     build: DebugBranchBuild,
+    shellAbiVersion: Int,
     installedVersionCode: Long,
     installedBranch: String,
     installedCommitSha: String,
@@ -475,6 +498,7 @@ private fun BranchBuildCard(
     }
     val manifest = build.manifest
     val isOlder = manifest != null && manifest.versionCode < installedVersionCode && !isCurrent
+    val needsShellAbi = build.isHotBundle && build.minShellAbiVersion > shellAbiVersion
     val approveEligible = DebugBranchOtaManager.canApprove(build, installedBranch, installedCommitSha)
     val rejectEligible = DebugBranchOtaManager.canReject(build)
     val isQueueHead = build.queuePosition == 1
@@ -560,9 +584,13 @@ private fun BranchBuildCard(
         }
 
         if (manifest != null) {
-            val sizeMb = String.format(Locale.US, "%.1f MB", manifest.sizeBytes / 1_048_576.0)
+            val sizeLabel = if (manifest.sizeBytes in 1 until 1_000_000) {
+                String.format(Locale.US, "%d KB", (manifest.sizeBytes / 1024L).coerceAtLeast(1L))
+            } else {
+                String.format(Locale.US, "%.1f MB", manifest.sizeBytes / 1_048_576.0)
+            }
             Text(
-                text = "App v${manifest.versionName} · build ${manifest.versionCode} · ${manifest.commitSha} · $sizeMb",
+                text = "App v${manifest.versionName} · build ${manifest.versionCode} · ${manifest.commitSha} · $sizeLabel",
                 fontFamily = FontFamily.Monospace,
                 fontSize = 10.sp,
                 color = badgeColor
@@ -617,7 +645,7 @@ private fun BranchBuildCard(
                     trackColor = ViColors.InsetWell
                 )
                 Text(
-                    text = "Downloading & verifying SHA-256 (${(downloadProgress * 100).toInt()}%)...",
+                    text = "Downloading & verifying ECDSA P-256 (${(downloadProgress * 100).toInt()}%)...",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 9.sp,
                     color = ViColors.AmberLed
@@ -629,23 +657,26 @@ private fun BranchBuildCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (isOlder) {
-                            "Older buildCode (< b$installedVersionCode) — uninstall debug app if Android blocks"
-                        } else {
-                            "SHA-256 verified · installs in-place"
+                        text = when {
+                            !build.isHotBundle -> "Legacy APK branch — push once to publish signed .dex hot bundle"
+                            needsShellAbi -> "Requires Shell ABI v${build.minShellAbiVersion} (current: v$shellAbiVersion) · silent shell update"
+                            isOlder -> "Older build (b${manifest.versionCode}) · hot-swaps & rolls back instantly in-app"
+                            else -> "ECDSA P-256 signed .dex · instant live swap (zero reinstall)"
                         },
                         fontFamily = FontFamily.Monospace,
                         fontSize = 8.sp,
-                        color = if (isOlder) ViColors.SignalOrange else ViColors.AluminumMuted,
+                        color = if (needsShellAbi || !build.isHotBundle) ViColors.SignalOrange else ViColors.AluminumMuted,
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(Modifier.width(8.dp))
-                    val enabled = !downloadBusy
+                    val enabled = !downloadBusy && build.isHotBundle && !needsShellAbi
                     Text(
                         text = when {
-                            isCurrent -> "REINSTALL"
-                            isOlder -> "TRY INSTALL"
-                            else -> "INSTALL OTA"
+                            !build.isHotBundle -> "NO .DEX"
+                            needsShellAbi -> "ABI v${build.minShellAbiVersion}"
+                            isCurrent -> "RELOAD"
+                            isOlder -> "ROLLBACK"
+                            else -> "HOT SWAP"
                         },
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
@@ -657,8 +688,8 @@ private fun BranchBuildCard(
                                 when {
                                     !enabled -> ViColors.InsetWell
                                     isCurrent -> ViColors.AluminumMuted
-                                    isOlder -> ViColors.SignalOrange
-                                    else -> Color(0xFFF5B742)
+                                    isOlder -> ViColors.AmberLed
+                                    else -> ViColors.ReadySage
                                 }
                             )
                             .clickable(enabled = enabled, onClick = onInstall)

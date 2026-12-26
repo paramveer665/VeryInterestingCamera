@@ -38,13 +38,20 @@ data class DebugBranchBuild(
     val manifest: OtaReleaseManifest?,
     val queuePosition: Int? = null,
     val blockedByBranch: String? = null,
-    val queueStatus: QueueStatus = QueueStatus.UNBUILT
+    val queueStatus: QueueStatus = QueueStatus.UNBUILT,
+    val hotManifestJson: String? = null,
+    val hotBuildNumber: Long? = null,
+    val minShellAbiVersion: Int = 1,
+    val hotSizeBytes: Long = 0L,
+    val hotCommitSha: String = "",
+    val isHotBundle: Boolean = false
 )
 
 /**
  * Pure-Kotlin discovery & FIFO promotion manager for branch-aware Debug OTA updates.
  * Queries GitHub's Branches API (1 call) and fetches each branch's
- * `assets/debug/latest.json` directly from raw.githubusercontent.com.
+ * `assets/hot/debug/latest.json` (falling back to legacy `assets/debug/latest.json`)
+ * directly from raw.githubusercontent.com.
  */
 object DebugBranchOtaManager {
 
@@ -55,6 +62,7 @@ object DebugBranchOtaManager {
     const val PROMOTE_DISPATCH_API_URL =
         "https://api.github.com/repos/${OtaUpdateManager.REPO_SLUG}/actions/workflows/$PROMOTE_WORKFLOW_FILE/dispatches"
     const val DEBUG_MANIFEST_PATH = "assets/debug/latest.json"
+    const val DEBUG_HOT_MANIFEST_PATH = "assets/hot/debug/latest.json"
 
     private const val CONNECT_TIMEOUT_MS = 7000
     private const val READ_TIMEOUT_MS = 9000
@@ -78,6 +86,77 @@ object DebugBranchOtaManager {
         val encoded = encodeBranchForRawUrl(branchName)
         val suffix = if (cacheBustToken.isNotBlank()) "?t=${encodeBranchForRawUrl(cacheBustToken)}" else ""
         return "https://raw.githubusercontent.com/${OtaUpdateManager.REPO_SLUG}/$encoded/$DEBUG_MANIFEST_PATH$suffix"
+    }
+
+    fun buildRawHotManifestUrl(branchName: String, cacheBustToken: String = ""): String {
+        val encoded = encodeBranchForRawUrl(branchName)
+        val suffix = if (cacheBustToken.isNotBlank()) "?t=${encodeBranchForRawUrl(cacheBustToken)}" else ""
+        return "https://raw.githubusercontent.com/${OtaUpdateManager.REPO_SLUG}/$encoded/$DEBUG_HOT_MANIFEST_PATH$suffix"
+    }
+
+    private fun extractJsonString(json: String, key: String): String {
+        val r = Regex("\"$key\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
+        val raw = r.find(json)?.groupValues?.get(1) ?: return ""
+        return raw
+            .replace("\\\"", "\"")
+            .replace("\\\\", "\\")
+            .replace("\\n", "\n")
+            .replace("\\r", "\r")
+            .replace("\\t", "\t")
+            .replace("\\/", "/")
+    }
+
+    private fun extractJsonLong(json: String, key: String): Long? {
+        val r = Regex("\"$key\"\\s*:\\s*(-?\\d+)")
+        return r.find(json)?.groupValues?.get(1)?.toLongOrNull()
+    }
+
+    /**
+     * Parses a hot-swap debug manifest (`assets/hot/debug/latest.json`) into the UI-facing
+     * [OtaReleaseManifest] + hot-bundle metadata without adding any external JSON dependency.
+     */
+    fun parseHotManifestBuild(branchName: String, headSha: String, json: String): DebugBranchBuild? {
+        val dexUrl = extractJsonString(json, "dexUrl")
+        val sha256 = extractJsonString(json, "sha256")
+        val versionName = extractJsonString(json, "versionName")
+        val buildNumber = extractJsonLong(json, "buildNumber") ?: return null
+        if (!dexUrl.startsWith("https://") || sha256.length != 64 || versionName.isBlank()) return null
+
+        val commitSha = extractJsonString(json, "commitSha").ifBlank { headSha }
+        val builtAtUtc = extractJsonString(json, "builtAtUtc")
+        val sizeBytes = extractJsonLong(json, "sizeBytes") ?: 0L
+        val minShellAbi = (extractJsonLong(json, "minShellAbiVersion") ?: 1L).toInt()
+        val manifest = OtaReleaseManifest(
+            versionCode = buildNumber,
+            versionName = versionName,
+            channel = extractJsonString(json, "channel").ifBlank { "debug" },
+            commitSha = commitSha,
+            builtAtUtc = builtAtUtc,
+            branch = extractJsonString(json, "branch").ifBlank { branchName },
+            apkPath = extractJsonString(json, "dexPath"),
+            apkUrl = dexUrl,
+            sha256 = sha256.lowercase(),
+            sizeBytes = sizeBytes,
+            releaseNotes = extractJsonString(json, "releaseNotes"),
+            majorNativeUpdate = false,
+            minNativeVersionCode = 0L,
+            queueCreatedAtUtc = extractJsonString(json, "queueCreatedAtUtc"),
+            baseCommitSha = extractJsonString(json, "baseCommitSha"),
+            baseBranch = extractJsonString(json, "baseBranch"),
+            queueState = extractJsonString(json, "queueState")
+        )
+        return DebugBranchBuild(
+            branch = branchName,
+            kind = classifyBranch(branchName),
+            headSha = headSha,
+            manifest = manifest,
+            hotManifestJson = json,
+            hotBuildNumber = buildNumber,
+            minShellAbiVersion = minShellAbi,
+            hotSizeBytes = sizeBytes,
+            hotCommitSha = commitSha,
+            isHotBundle = true
+        )
     }
 
     /**
@@ -205,23 +284,38 @@ object DebugBranchOtaManager {
         }
 
         val builds = refs.map { ref ->
-            val manifestUrl = buildRawManifestUrl(ref.name, ref.headSha)
-            val manifestJson = httpGetText(manifestUrl, "application/json", null)
-            val manifest = if (manifestJson != null) {
+            val hotUrl = buildRawHotManifestUrl(ref.name, ref.headSha)
+            val hotJson = httpGetText(hotUrl, "application/json", null)
+            val hotBuild = if (hotJson != null) {
                 try {
-                    OtaManifestParser.parse(manifestJson)
+                    parseHotManifestBuild(ref.name, ref.headSha, hotJson)
                 } catch (_: Throwable) {
                     null
                 }
             } else {
                 null
             }
-            DebugBranchBuild(
-                branch = ref.name,
-                kind = classifyBranch(ref.name),
-                headSha = ref.headSha,
-                manifest = manifest
-            )
+            if (hotBuild != null) {
+                hotBuild
+            } else {
+                val manifestUrl = buildRawManifestUrl(ref.name, ref.headSha)
+                val manifestJson = httpGetText(manifestUrl, "application/json", null)
+                val manifest = if (manifestJson != null) {
+                    try {
+                        OtaManifestParser.parse(manifestJson)
+                    } catch (_: Throwable) {
+                        null
+                    }
+                } else {
+                    null
+                }
+                DebugBranchBuild(
+                    branch = ref.name,
+                    kind = classifyBranch(ref.name),
+                    headSha = ref.headSha,
+                    manifest = manifest
+                )
+            }
         }
         return Result.success(sortBranches(builds))
     }
