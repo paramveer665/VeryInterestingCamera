@@ -1,13 +1,13 @@
 {
-  "versionCode": 4,
+  "versionCode": 5,
   "versionName": "1.0.0",
   "channel": "ci",
-  "commitSha": "1eee017",
-  "builtAtUtc": "2026-12-25T20:55:49Z",
+  "commitSha": "5bfe068",
+  "builtAtUtc": "2026-12-26T01:13:40Z",
   "branch": "feat/very-interesting-camera",
   "apkPath": "assets/releases/v1.0.0/VeryInterestingCamera-v1.0.0-release.apk",
   "apkUrl": "https://raw.githubusercontent.com/paramveer665/VeryInterestingCamera/feat/very-interesting-camera/assets/releases/v1.0.0/VeryInterestingCamera-v1.0.0-release.apk",
-  "sha256": "3760e23c97dbd4b21ba5c6ef80bc653426be5d3db3f45bf97eceb8a4866869ca",
-  "sizeBytes": 11616451,
-  "releaseNotes": "feat(ota): add CI-driven over-the-air updates with SHA-256 verification and in-app installer"
+  "sha256": "776a0423fa5429aee6554538c1ce25d6f8c55db3fbd6ec3b54df88232116c9c5",
+  "sizeBytes": 11632835,
+  "releaseNotes": "feat(ux): add native View haptic feedback on dial/sliders and BackHandler screen history"
 }
