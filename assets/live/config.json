@@ -1,9 +1,9 @@
 {
-  "configVersion": 3,
+  "configVersion": 4,
   "minNativeVersionCode": 1,
-  "updatedAtUtc": "2026-12-26T01:43:55Z",
-  "commitSha": "e5c5386",
-  "note": "fix(camera): save images upright and keep front-camera mirroring preview-only",
+  "updatedAtUtc": "2026-12-26T02:07:55Z",
+  "commitSha": "090fe81",
+  "note": "fix(debug-ota): replace ViColors.MutedSteel with ViColors.AluminumMuted",
   "tuning": {
     "dialPxPerDetent": 34.0,
     "meterIntervalMs": 160,
