@@ -67,6 +67,7 @@ class HotSwapPayloadManager(
         currentBootPayloadId = initial.second
         _activePayloadInfo.value = initial.third
         _activeEntryPoint = MutableStateFlow(initial.first)
+        activeEntryPoint = _activeEntryPoint.asStateFlow()
         refreshStagedNotice()
     }
 
