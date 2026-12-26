@@ -5,6 +5,7 @@ on:
     branches: ["**"]
     paths-ignore:
       - "assets/releases/**"
+      - "assets/live/**"
   pull_request:
   workflow_dispatch:
 
@@ -156,7 +157,7 @@ jobs:
           export DEST APK_NAME APK_PATH COMMIT_SHA BUILT_AT RELEASE_NOTES
 
           python3 - <<'PY'
-          import json, os, re
+          import json, os
 
           apk_path = os.environ["APK_PATH"]
           dest = os.environ["DEST"]
@@ -166,24 +167,77 @@ jobs:
           branch = os.environ["GITHUB_REF_NAME"]
           version = os.environ["VERSION"]
           version_code = int(os.environ["APP_VERSION_CODE"])
+          commit_sha = os.environ["COMMIT_SHA"]
+          built_at = os.environ["BUILT_AT"]
+          release_notes = os.environ["RELEASE_NOTES"]
+
+          # Bump silent live sync config while preserving tuning/flags/presets/shaders
+          live_path = "assets/live/config.json"
+          os.makedirs(os.path.dirname(live_path), exist_ok=True)
+          live_cfg = {}
+          if os.path.isfile(live_path):
+              try:
+                  live_cfg = json.load(open(live_path, encoding="utf-8"))
+              except Exception:
+                  live_cfg = {}
+
+          live_version = int(live_cfg.get("configVersion", 0)) + 1
+          min_native = int(live_cfg.get("minNativeVersionCode", 1))
+          live_cfg["configVersion"] = live_version
+          live_cfg["minNativeVersionCode"] = min_native
+          live_cfg["updatedAtUtc"] = built_at
+          live_cfg["commitSha"] = commit_sha
+          live_cfg["note"] = release_notes
+          live_cfg.setdefault("tuning", {
+              "dialPxPerDetent": 34.0,
+              "meterIntervalMs": 160,
+              "highlightProtectBiasEv": 0.5,
+              "defaultJpegQuality": 95,
+          })
+          live_cfg.setdefault("featureFlags", {
+              "hapticsEnabled": True,
+              "defaultHighlightProtect": False,
+              "defaultHistogramEnabled": False,
+              "defaultZebraEnabled": False,
+              "showMinorOtaBadge": False,
+          })
+          live_cfg.setdefault("remotePresets", [])
+          live_cfg.setdefault("shaders", {"gradeFunctionsGlsl": None})
+
+          with open(live_path, "w", encoding="utf-8") as f:
+              json.dump(live_cfg, f, indent=2)
+              f.write("\n")
+
+          # Only flag majorNativeUpdate when versionName changes relative to previous manifest
+          prev_version_name = None
+          latest_path = "assets/releases/latest.json"
+          if os.path.isfile(latest_path):
+              try:
+                  prev_version_name = json.load(open(latest_path, encoding="utf-8")).get("versionName")
+              except Exception:
+                  prev_version_name = None
+          is_major = (prev_version_name is not None and prev_version_name != version)
 
           manifest = {
               "versionCode": version_code,
               "versionName": version,
               "channel": "ci",
-              "commitSha": os.environ["COMMIT_SHA"],
-              "builtAtUtc": os.environ["BUILT_AT"],
+              "commitSha": commit_sha,
+              "builtAtUtc": built_at,
               "branch": branch,
               "apkPath": apk_path,
               "apkUrl": f"https://raw.githubusercontent.com/paramveer665/VeryInterestingCamera/{branch}/{apk_path}",
               "sha256": sha256,
               "sizeBytes": size_bytes,
-              "releaseNotes": os.environ["RELEASE_NOTES"],
+              "releaseNotes": release_notes,
+              "majorNativeUpdate": is_major,
+              "minNativeVersionCode": min_native,
           }
-          with open("assets/releases/latest.json", "w", encoding="utf-8") as f:
+          with open(latest_path, "w", encoding="utf-8") as f:
               json.dump(manifest, f, indent=2)
               f.write("\n")
-          print(json.dumps(manifest, indent=2))
+          print("Live config:", json.dumps({"configVersion": live_version, "minNativeVersionCode": min_native}))
+          print("OTA manifest:", json.dumps(manifest, indent=2))
           PY
 
           SHA_PREFIX=$(cut -d' ' -f1 "$DEST/SHA256SUMS.txt" | cut -c1-12)
@@ -194,6 +248,7 @@ jobs:
             echo ""
             echo "- **Latest OTA Build**: \`v${VERSION}\` (build \`${APP_VERSION_CODE}\`, commit \`${COMMIT_SHA}\`, SHA-256 \`${SHA_PREFIX}...\`)"
             echo "- **OTA Manifest Endpoint**: [\`latest.json\`](latest.json)"
+            echo "- **Silent Live Sync Endpoint**: [\`assets/live/config.json\`](../live/config.json)"
             echo ""
             echo "| Version | APK | Size | SHA-256 (prefix) | Checksums |"
             echo "| :--- | :--- | :--- | :--- | :--- |"
@@ -210,11 +265,11 @@ jobs:
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add assets/releases/
+          git add assets/releases/ assets/live/
           if git diff --cached --quiet; then
-            echo "No changes to assets/releases/ to commit."
+            echo "No changes to assets/releases/ or assets/live/ to commit."
           else
-            git commit -m "chore(ota): publish VeryInterestingCamera v${VERSION} build ${APP_VERSION_CODE} [skip ci]"
+            git commit -m "chore(live-sync): publish v${VERSION} build ${APP_VERSION_CODE} & live config [skip ci]"
             git pull --rebase origin "${GITHUB_REF_NAME}"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi

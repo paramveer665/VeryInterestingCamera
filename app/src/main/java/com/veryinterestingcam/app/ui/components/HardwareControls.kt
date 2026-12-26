@@ -74,13 +74,14 @@ fun KnurledDialWheel(
     accentColor: Color = ViColors.SignalOrange,
     labelLeft: String = "",
     labelCenter: String = "",
-    labelRight: String = ""
+    labelRight: String = "",
+    pxPerDetent: Float = 34f
 ) {
     val view = LocalView.current
     val currentOnStepDelta by rememberUpdatedState(onStepDelta)
     var scrollOffset by remember { mutableFloatStateOf(0f) }
     var accumulatedPx by remember { mutableFloatStateOf(0f) }
-    val pxPerDetent = 34f
+    val detentPx = pxPerDetent.coerceIn(18f, 64f)
 
     Column(modifier = modifier.fillMaxWidth()) {
         if (labelLeft.isNotEmpty() || labelCenter.isNotEmpty() || labelRight.isNotEmpty()) {
@@ -127,9 +128,9 @@ fun KnurledDialWheel(
                     detectHorizontalDragGestures { _, dragAmount ->
                         scrollOffset += dragAmount
                         accumulatedPx += dragAmount
-                        val steps = (accumulatedPx / pxPerDetent).toInt()
+                        val steps = (accumulatedPx / detentPx).toInt()
                         if (steps != 0) {
-                            accumulatedPx -= steps * pxPerDetent
+                            accumulatedPx -= steps * detentPx
                             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             // Dragging left moves to next item (+), dragging right moves to prev (-)
                             currentOnStepDelta(-steps)

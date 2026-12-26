@@ -273,10 +273,12 @@ fun CameraScreen(
                 compact = true,
                 onClick = onToggleZebra
             )
+            val showUpdateBadge = state.majorUpdateRequired ||
+                (state.liveFeatureFlags.showMinorOtaBadge && state.availableUpdate != null)
             PhysicalToggleButton(
-                label = if (state.availableUpdate != null) "OTA!" else "OTA",
-                active = state.availableUpdate != null || state.isDownloadingUpdate,
-                ledColor = ViColors.AmberLed,
+                label = if (showUpdateBadge) "OTA!" else "OTA",
+                active = showUpdateBadge || state.isDownloadingUpdate,
+                ledColor = if (showUpdateBadge) ViColors.AmberLed else ViColors.ReadySage,
                 compact = true,
                 onClick = onOpenOtaUpdate
             )
@@ -416,7 +418,8 @@ fun CameraScreen(
                 accentColor = Color(state.activePreset.accentColorHex or 0xFF000000L),
                 labelLeft = dialMeta.first,
                 labelCenter = dialMeta.second,
-                labelRight = dialMeta.third
+                labelRight = dialMeta.third,
+                pxPerDetent = state.liveTuning.dialPxPerDetent
             )
         }
 

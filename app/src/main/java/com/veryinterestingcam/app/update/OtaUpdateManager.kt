@@ -19,7 +19,9 @@ data class OtaReleaseManifest(
     val apkUrl: String,
     val sha256: String,
     val sizeBytes: Long,
-    val releaseNotes: String
+    val releaseNotes: String,
+    val majorNativeUpdate: Boolean = false,
+    val minNativeVersionCode: Long = 0L
 )
 
 sealed class OtaCheckResult {
@@ -56,7 +58,9 @@ object OtaManifestParser {
             apkUrl = apkUrl,
             sha256 = sha256,
             sizeBytes = (map["sizeBytes"] as? Number)?.toLong() ?: 0L,
-            releaseNotes = (map["releaseNotes"] as? String).orEmpty()
+            releaseNotes = (map["releaseNotes"] as? String).orEmpty(),
+            majorNativeUpdate = map["majorNativeUpdate"] as? Boolean ?: false,
+            minNativeVersionCode = (map["minNativeVersionCode"] as? Number)?.toLong() ?: 0L
         )
     }
 
@@ -200,6 +204,11 @@ object OtaUpdateManager {
         return manifest.versionCode > installedVersionCode &&
             manifest.apkUrl.startsWith("https://") &&
             manifest.sha256.length == 64
+    }
+
+    fun isMajorUpdate(installedVersionCode: Long, manifest: OtaReleaseManifest): Boolean {
+        return isUpdateAvailable(installedVersionCode, manifest) &&
+            (manifest.majorNativeUpdate || manifest.minNativeVersionCode > installedVersionCode)
     }
 
     fun computeSha256Hex(file: File): String {

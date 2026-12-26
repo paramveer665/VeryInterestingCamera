@@ -26,6 +26,10 @@ import com.veryinterestingcam.app.model.FrameStyle
 import com.veryinterestingcam.app.model.GridMode
 import com.veryinterestingcam.app.model.PresetSource
 import com.veryinterestingcam.app.model.TasteAnalysisResult
+import com.veryinterestingcam.app.update.LiveConfigBundle
+import com.veryinterestingcam.app.update.LiveConfigSyncManager
+import com.veryinterestingcam.app.update.LiveFeatureFlags
+import com.veryinterestingcam.app.update.LiveTuningConfig
 import com.veryinterestingcam.app.update.OtaCheckResult
 import com.veryinterestingcam.app.update.OtaReleaseManifest
 import com.veryinterestingcam.app.update.OtaUpdateInstaller
@@ -121,10 +125,15 @@ data class CameraUiState(
     val labTestImage: RgbImage? = null,
     val labPreviewOriginal: Bitmap? = null,
     val labPreviewGraded: Bitmap? = null,
-    // Over-The-Air (OTA) deployment updates
+    // Silent Live Config Sync (updates presets, tuning & flags without APK reinstall)
+    val liveConfigVersion: Int = 0,
+    val liveTuning: LiveTuningConfig = LiveTuningConfig(),
+    val liveFeatureFlags: LiveFeatureFlags = LiveFeatureFlags(),
+    // Major native APK updater (quiet unless a big native change requires an APK)
     val installedVersionName: String = "1.0.0",
     val installedVersionCode: Long = 1L,
     val availableUpdate: OtaReleaseManifest? = null,
+    val majorUpdateRequired: Boolean = false,
     val isCheckingUpdate: Boolean = false,
     val isDownloadingUpdate: Boolean = false,
     val updateDownloadProgress: Float = 0f,
@@ -140,12 +149,15 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     private val repo = PresetRepository(application.filesDir)
     private val syntheticScene: RgbImage = CpuBurnInProcessor.generateCalibrationScene(320, 240)
     private val syntheticBitmap: Bitmap = BitmapImageAdapter.rgbImageToBitmap(syntheticScene)
+    private var cachedRemotePresets: List<CameraPreset> = emptyList()
 
     private val _uiState = MutableStateFlow(CameraUiState())
     val uiState: StateFlow<CameraUiState> = _uiState.asStateFlow()
 
     init {
-        val loadedPresets = repo.loadAllPresets()
+        val cachedLive = LiveConfigSyncManager.loadCached(application.filesDir)
+        cachedRemotePresets = cachedLive?.remotePresets.orEmpty()
+        val loadedPresets = repo.loadAllPresets(cachedRemotePresets)
         val initial = loadedPresets.firstOrNull() ?: BuiltInPresets.all().first()
         val initialLut = repo.loadLutForPreset(initial)
         val (instCode, instName) = OtaUpdateInstaller.getInstalledVersion(application)
@@ -161,11 +173,18 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 labPreviewOriginal = syntheticBitmap,
                 tastePreviewOriginal = syntheticBitmap,
                 installedVersionCode = instCode,
-                installedVersionName = instName
+                installedVersionName = instName,
+                liveConfigVersion = cachedLive?.configVersion ?: 0,
+                liveTuning = cachedLive?.tuning ?: LiveTuningConfig(),
+                liveFeatureFlags = cachedLive?.featureFlags ?: LiveFeatureFlags(),
+                highlightProtectEnabled = cachedLive?.featureFlags?.defaultHighlightProtect ?: false,
+                histogramEnabled = cachedLive?.featureFlags?.defaultHistogramEnabled ?: false,
+                zebraEnabled = cachedLive?.featureFlags?.defaultZebraEnabled ?: false
             )
         }
         refreshLabPreview()
         refreshFilmRoll()
+        syncLiveConfigSilently()
         checkForOtaUpdate(silent = true)
     }
 
@@ -599,7 +618,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         val name = _uiState.value.tastePresetName.trim().ifEmpty { result.preset.name }.uppercase()
         viewModelScope.launch(Dispatchers.IO) {
             val saved = repo.saveCustomPreset(result.preset.copy(name = name), null)
-            val all = repo.loadAllPresets()
+            val all = repo.loadAllPresets(cachedRemotePresets)
             _uiState.update {
                 it.copy(
                     presets = all,
@@ -685,7 +704,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch(Dispatchers.IO) {
             val lut = Lut3D(res.lutSize, res.lut3DData, name)
             val saved = repo.saveCustomPreset(res.preset.copy(name = name), lut)
-            val all = repo.loadAllPresets()
+            val all = repo.loadAllPresets(cachedRemotePresets)
             _uiState.update {
                 it.copy(
                     presets = all,
@@ -777,7 +796,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     fun duplicateCurrentLabPreset() {
         viewModelScope.launch(Dispatchers.IO) {
             val dup = repo.duplicatePreset(_uiState.value.labDraftPreset)
-            val all = repo.loadAllPresets()
+            val all = repo.loadAllPresets(cachedRemotePresets)
             val lut = repo.loadLutForPreset(dup)
             _uiState.update {
                 it.copy(
@@ -798,7 +817,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         }
         viewModelScope.launch(Dispatchers.IO) {
             repo.deleteCustomPreset(draft.id)
-            val all = repo.loadAllPresets()
+            val all = repo.loadAllPresets(cachedRemotePresets)
             val fallback = all.first()
             val fallbackLut = repo.loadLutForPreset(fallback)
             _uiState.update {
@@ -831,7 +850,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 draft
             }
             val saved = repo.saveCustomPreset(toSave, lut)
-            val all = repo.loadAllPresets()
+            val all = repo.loadAllPresets(cachedRemotePresets)
             _uiState.update {
                 it.copy(
                     presets = all,
@@ -857,7 +876,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             try {
                 val saved = repo.importCubePreset(cubeText, displayName)
                 val lut = repo.loadLutForPreset(saved)
-                val all = repo.loadAllPresets()
+                val all = repo.loadAllPresets(cachedRemotePresets)
                 _uiState.update {
                     it.copy(
                         presets = all,
@@ -885,12 +904,45 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     // -----------------------------------------------------------------------------------------
-    // Over-The-Air (OTA) Deployment Updates
+    // Silent Live Config Sync & Major Native APK Updates
     // -----------------------------------------------------------------------------------------
+
+    private fun syncLiveConfigSilently() {
+        viewModelScope.launch {
+            val bundle: LiveConfigBundle = withContext(Dispatchers.IO) {
+                LiveConfigSyncManager.fetchAndCache(getApplication<Application>().filesDir)
+            } ?: return@launch
+
+            cachedRemotePresets = bundle.remotePresets
+            val reloaded = withContext(Dispatchers.IO) {
+                repo.loadAllPresets(cachedRemotePresets)
+            }
+            val currentActiveId = _uiState.value.activePreset.id
+            val updatedActive = reloaded.firstOrNull { it.id == currentActiveId } ?: _uiState.value.activePreset
+            val updatedLut = if (updatedActive !== _uiState.value.activePreset) {
+                withContext(Dispatchers.IO) { repo.loadLutForPreset(updatedActive) }
+            } else {
+                _uiState.value.activeLut
+            }
+
+            _uiState.update {
+                it.copy(
+                    presets = reloaded,
+                    activePreset = updatedActive,
+                    activeLut = updatedLut,
+                    liveConfigVersion = bundle.configVersion,
+                    liveTuning = bundle.tuning,
+                    liveFeatureFlags = bundle.featureFlags
+                )
+            }
+            refreshLabPreview()
+        }
+    }
 
     fun openUpdateDialog() {
         _uiState.update { it.copy(showUpdateDialog = true) }
         if (!_uiState.value.isDownloadingUpdate && !_uiState.value.isCheckingUpdate) {
+            syncLiveConfigSilently()
             checkForOtaUpdate(silent = false)
         }
     }
@@ -908,7 +960,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         val installedCode = _uiState.value.installedVersionCode
         viewModelScope.launch {
             if (!silent) {
-                _uiState.update { it.copy(isCheckingUpdate = true, updateStatusNote = "Checking GitHub OTA feed...") }
+                _uiState.update { it.copy(isCheckingUpdate = true, updateStatusNote = "Checking GitHub update feed...") }
             } else {
                 _uiState.update { it.copy(isCheckingUpdate = true) }
             }
@@ -918,12 +970,22 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             when (result) {
                 is OtaCheckResult.UpdateAvailable -> {
                     val m = result.manifest
+                    val isMajor = OtaUpdateManager.isMajorUpdate(installedCode, m)
                     _uiState.update {
                         it.copy(
                             isCheckingUpdate = false,
                             availableUpdate = m,
-                            updateStatusNote = "SHA-256 verified build ready to install",
-                            statusMessage = "OTA update ready: v${m.versionName} (b${m.versionCode})"
+                            majorUpdateRequired = isMajor,
+                            updateStatusNote = if (isMajor) {
+                                "Major native update ready (SHA-256 verified)"
+                            } else {
+                                "Minor build available — live changes already sync silently"
+                            },
+                            statusMessage = if (isMajor) {
+                                "Major update ready: v${m.versionName} (b${m.versionCode})"
+                            } else {
+                                it.statusMessage
+                            }
                         )
                     }
                 }
@@ -933,6 +995,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                         it.copy(
                             isCheckingUpdate = false,
                             availableUpdate = null,
+                            majorUpdateRequired = false,
                             downloadedApkFile = null,
                             updateStatusNote = if (silent) it.updateStatusNote else "Up to date (latest: v${m.versionName} · b${m.versionCode})"
                         )

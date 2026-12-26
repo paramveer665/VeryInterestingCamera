@@ -1,0 +1,24 @@
+{
+  "configVersion": 1,
+  "minNativeVersionCode": 1,
+  "updatedAtUtc": "2026-12-26T01:20:00Z",
+  "commitSha": "initial",
+  "note": "Silent live config feed — updates apply automatically on launch with zero APK reinstall.",
+  "tuning": {
+    "dialPxPerDetent": 34.0,
+    "meterIntervalMs": 160,
+    "highlightProtectBiasEv": 0.5,
+    "defaultJpegQuality": 95
+  },
+  "featureFlags": {
+    "hapticsEnabled": true,
+    "defaultHighlightProtect": false,
+    "defaultHistogramEnabled": false,
+    "defaultZebraEnabled": false,
+    "showMinorOtaBadge": false
+  },
+  "remotePresets": [],
+  "shaders": {
+    "gradeFunctionsGlsl": null
+  }
+}

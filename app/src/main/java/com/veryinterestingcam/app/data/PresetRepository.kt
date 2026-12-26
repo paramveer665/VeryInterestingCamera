@@ -25,10 +25,20 @@ class PresetRepository(private val rootDir: File) {
     }
 
     /**
-     * Returns built-in presets followed by all saved user presets (taste profiles, LUT matches, custom).
+     * Returns built-in presets (merged with any live-synced remote presets by id)
+     * followed by all saved user presets (taste profiles, LUT matches, custom).
      */
-    fun loadAllPresets(): List<CameraPreset> {
-        val builtins = BuiltInPresets.all()
+    fun loadAllPresets(remotePresets: List<CameraPreset> = emptyList()): List<CameraPreset> {
+        val builtins = BuiltInPresets.all().toMutableList()
+        for (remote in remotePresets) {
+            val normalized = remote.normalized()
+            val idx = builtins.indexOfFirst { it.id == normalized.id }
+            if (idx >= 0) {
+                builtins[idx] = normalized
+            } else {
+                builtins.add(normalized)
+            }
+        }
         val customs = loadCustomPresets()
         return builtins + customs
     }

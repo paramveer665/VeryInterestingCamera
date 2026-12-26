@@ -136,8 +136,12 @@ class MainActivity : ComponentActivity() {
                     feedbackEngine.soundEnabled = state.soundEnabled
                 }
 
-                LaunchedEffect(state.evBias, state.highlightProtectEnabled) {
-                    val opticalEv = state.evBias - if (state.highlightProtectEnabled) 0.5f else 0f
+                LaunchedEffect(state.liveFeatureFlags.hapticsEnabled) {
+                    feedbackEngine.hapticsEnabled = state.liveFeatureFlags.hapticsEnabled
+                }
+
+                LaunchedEffect(state.evBias, state.highlightProtectEnabled, state.liveTuning.highlightProtectBiasEv) {
+                    val opticalEv = state.evBias - if (state.highlightProtectEnabled) state.liveTuning.highlightProtectBiasEv else 0f
                     cameraController.setExposureEv(opticalEv)
                 }
 
@@ -452,7 +456,7 @@ class MainActivity : ComponentActivity() {
                             containerColor = ViColors.DeckAnodized,
                             title = {
                                 Text(
-                                    text = "OVER-THE-AIR UPDATE",
+                                    text = if (state.majorUpdateRequired) "MAJOR APP UPDATE" else "LIVE SYNC & UPDATES",
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Black,
                                     fontSize = 14.sp,
@@ -461,6 +465,17 @@ class MainActivity : ComponentActivity() {
                             },
                             text = {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = if (state.liveConfigVersion > 0) {
+                                            "LIVE SYNC: v${state.liveConfigVersion} (ACTIVE)"
+                                        } else {
+                                            "LIVE SYNC: BUILT-IN (SYNCING...)"
+                                        },
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                        color = ViColors.ReadySage
+                                    )
                                     Text(
                                         text = "INSTALLED: v${state.installedVersionName} · BUILD ${state.installedVersionCode}",
                                         fontFamily = FontFamily.Monospace,
@@ -472,7 +487,8 @@ class MainActivity : ComponentActivity() {
                                         Text(
                                             text = String.format(
                                                 Locale.US,
-                                                "AVAILABLE: v%s · BUILD %d (%s · %.2f MB)",
+                                                "%s: v%s · BUILD %d (%s · %.2f MB)",
+                                                if (state.majorUpdateRequired) "MAJOR BUILD" else "OPTIONAL BUILD",
                                                 manifest.versionName,
                                                 manifest.versionCode,
                                                 manifest.commitSha.ifBlank { manifest.channel },
@@ -481,7 +497,16 @@ class MainActivity : ComponentActivity() {
                                             fontFamily = FontFamily.Monospace,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 10.5.sp,
-                                            color = ViColors.AmberLed
+                                            color = if (state.majorUpdateRequired) ViColors.AmberLed else ViColors.CeramicWhite
+                                        )
+                                        Text(
+                                            text = if (state.majorUpdateRequired) {
+                                                "This release includes major native changes that require installing a new APK."
+                                            } else {
+                                                "Presets, tuning & flags apply silently without reinstalling. Install this APK only if you want native binary changes."
+                                            },
+                                            fontSize = 11.sp,
+                                            color = ViColors.AluminumMuted
                                         )
                                         if (manifest.releaseNotes.isNotBlank()) {
                                             Text(
@@ -495,6 +520,12 @@ class MainActivity : ComponentActivity() {
                                             fontFamily = FontFamily.Monospace,
                                             fontSize = 9.5.sp,
                                             color = ViColors.ReadySage
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "Presets, tuning, flags & shader tweaks sync automatically in the background with no reinstall needed.",
+                                            fontSize = 11.sp,
+                                            color = ViColors.AluminumMuted
                                         )
                                     }
                                     if (state.isDownloadingUpdate) {
