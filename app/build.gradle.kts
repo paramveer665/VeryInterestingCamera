@@ -4,8 +4,11 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-val appVersionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0.0"
+val appVersionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.1.0"
 val appVersionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 1
+val buildBranch = (System.getenv("BUILD_BRANCH")?.takeIf { it.isNotBlank() } ?: "local").replace("\"", "\\\"")
+val buildCommitSha = (System.getenv("BUILD_COMMIT_SHA")?.takeIf { it.isNotBlank() } ?: "dev").replace("\"", "\\\"")
+val buildTimeUtc = (System.getenv("BUILD_TIME_UTC")?.takeIf { it.isNotBlank() } ?: "").replace("\"", "\\\"")
 
 android {
     namespace = "com.veryinterestingcam.app"
@@ -17,6 +20,10 @@ android {
         targetSdk = 35
         versionCode = appVersionCode
         versionName = appVersionName
+
+        buildConfigField("String", "BUILD_BRANCH", "\"$buildBranch\"")
+        buildConfigField("String", "BUILD_COMMIT_SHA", "\"$buildCommitSha\"")
+        buildConfigField("String", "BUILD_TIME_UTC", "\"$buildTimeUtc\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -34,6 +41,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Side-by-side install with release app so branch testing never disturbs the stable app
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         release {
             isMinifyEnabled = false
             // Uses production keystore when KEYSTORE_FILE is configured; falls back to debug signing so APKs are directly installable
@@ -56,6 +68,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     lint {

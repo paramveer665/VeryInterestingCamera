@@ -46,6 +46,7 @@ description: Complete knowledge architecture map of VeryInteresting Camera — p
 | Procedural click/detent audio & vibration haptics | `app/src/main/java/com/veryinterestingcam/app/audio/TactileSoundSynthesizer.kt`, `TactileFeedbackEngine.kt` |
 | Silent live config sync (`assets/live/config.json`) | `app/src/main/java/com/veryinterestingcam/app/update/LiveConfigSyncManager.kt`, `assets/live/config.json` |
 | Major APK OTA checker, SHA-256 verifier & `FileProvider` installer | `app/src/main/java/com/veryinterestingcam/app/update/OtaUpdateManager.kt`, `OtaUpdateInstaller.kt`, `app/src/main/res/xml/file_paths.xml` |
+| Debug-only branch OTA discovery & Version/Branch switcher UI | `app/src/main/java/com/veryinterestingcam/app/update/DebugBranchOtaManager.kt`, `app/src/main/java/com/veryinterestingcam/app/ui/screens/DebugVersionScreen.kt`, `app/src/debug/res/values/strings.xml` |
 | Android Manifest, themes, strings, API 27+ attrs | `app/src/main/AndroidManifest.xml`, `app/src/main/res/values*/` |
 | CI/CD, OTA publishing, live config bump, release workflow | `.github/workflows/android-ci.yml`, `.github/workflows/android-release.yml` |
 | Engineering backlog / completed optical tickets | `TICKETS.md` |
@@ -53,21 +54,23 @@ description: Complete knowledge architecture map of VeryInteresting Camera — p
 ## Runtime Pipelines
 1. **Live Viewfinder**: `CameraController` → `SurfaceTexture` → `CameraGlRenderer` (`CAMERA_FRAGMENT_SHADER` with live-only zebras + split curtain) + `ImageAnalysis` (`RGBA_8888`, ~6 Hz) → `LightMeterAnalyzer` → `LiveHistogramOverlay`.
 2. **Still Capture & Burn-In**: `CameraController` (JPEG + optional `RAW_SENSOR` DNG) → `CameraViewModel.processAndSaveCapture` → `BitmapImageAdapter` (EXIF + upright decode) → optional `MASTER` JPEG / `.dng` → `ImageBurnInProcessor` (`STILL_FRAGMENT_SHADER`, no zebras) → `MediaStoreRepository` (`DCIM/VeryInterestingCam`).
-3. **Two-Tier Updates**:
+3. **Three-Tier Updates**:
    - **Tier 1 (Silent Live Sync)**: `assets/live/config.json` → `LiveConfigSyncManager.fetchAndCache` → merges `remotePresets`, `tuning`, `featureFlags`, optional shader override silently in background.
-   - **Tier 2 (Major Native APK)**: `assets/releases/latest.json` → `OtaUpdateManager.isMajorUpdate` → `OTA!` badge only when `majorNativeUpdate == true` or `minNativeVersionCode > installedVersionCode` (unless `showMinorOtaBadge == true`).
+   - **Tier 2 (Major Native Release OTA)**: `assets/releases/latest.json` on default branch (`feat/very-interesting-camera`) → `OtaUpdateManager.isMajorUpdate` → `OTA!` badge only when `majorNativeUpdate == true` or `minNativeVersionCode > installedVersionCode`.
+   - **Tier 3 (Debug Branch OTA — No Merge Needed)**: Every branch push publishes `assets/debug/latest.json` + `assets/debug/VeryInterestingCamera-debug.apk`. The **VI·Cam Debug** app (`com.veryinterestingcam.app.debug`, installs side-by-side with release) discovers all `bug/*` & `feat/*` branches via `DebugBranchOtaManager` and displays them on the debug-only **VER** (`DebugVersionScreen`) page with baked-in `BuildConfig.BUILD_BRANCH` & `BUILD_COMMIT_SHA`.
 
-## Unit Test Suites (10 suites in `app/src/test/java/com/veryinterestingcam/app/`)
+## Unit Test Suites (11 suites in `app/src/test/java/com/veryinterestingcam/app/`)
 1. `BeforeAfterLutCalibratorTest.kt`
 2. `ColorSpacesAndToneCurveTest.kt`
 3. `CpuBurnInAndAudioTest.kt`
-4. `LinearPreprocessorAndMeterTest.kt`
-5. `LiveConfigSyncManagerTest.kt`
-6. `Lut3DTest.kt`
-7. `MultiPhotoTasteExtractorTest.kt`
-8. `OpticalLightAndColorTest.kt`
-9. `OtaUpdateManagerTest.kt`
-10. `PresetJsonCodecAndRepoTest.kt`
+4. `DebugBranchOtaManagerTest.kt`
+5. `LinearPreprocessorAndMeterTest.kt`
+6. `LiveConfigSyncManagerTest.kt`
+7. `Lut3DTest.kt`
+8. `MultiPhotoTasteExtractorTest.kt`
+9. `OpticalLightAndColorTest.kt`
+10. `OtaUpdateManagerTest.kt`
+11. `PresetJsonCodecAndRepoTest.kt`
 
 ## Offline Verification (No Maven Network Needed)
 ```bash

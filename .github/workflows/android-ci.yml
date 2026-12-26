@@ -6,6 +6,7 @@ on:
     paths-ignore:
       - "assets/releases/**"
       - "assets/live/**"
+      - "assets/debug/**"
   pull_request:
   workflow_dispatch:
 
@@ -88,8 +89,11 @@ jobs:
               env.write(f"VERSION={version}\n")
               env.write(f"APP_VERSION_NAME={version}\n")
               env.write(f"APP_VERSION_CODE={next_code}\n")
-          print(f"Resolved OTA build: v{version} (versionCode={next_code}, prev={prev})")
+              env.write(f"BUILD_BRANCH={os.environ.get('GITHUB_REF_NAME', 'local')}\n")
+          print(f"Resolved OTA build: v{version} (versionCode={next_code}, prev={prev}, branch={os.environ.get('GITHUB_REF_NAME', 'local')})")
           PY
+          echo "BUILD_COMMIT_SHA=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
+          echo "BUILD_TIME_UTC=$(date -u +"%Y-%m-%dT%H:%M:%SZ")" >> "$GITHUB_ENV"
 
       - name: Run JVM unit tests
         run: ./gradlew testDebugUnitTest --stacktrace
@@ -151,13 +155,20 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "$APK_PATH"
           (cd "$DEST" && sha256sum "$APK_NAME" > SHA256SUMS.txt)
 
+          DEBUG_DEST="assets/debug"
+          DEBUG_APK_NAME="VeryInterestingCamera-debug.apk"
+          DEBUG_APK_PATH="${DEBUG_DEST}/${DEBUG_APK_NAME}"
+          mkdir -p "$DEBUG_DEST"
+          cp app/build/outputs/apk/debug/app-debug.apk "$DEBUG_APK_PATH"
+          (cd "$DEBUG_DEST" && sha256sum "$DEBUG_APK_NAME" > SHA256SUMS.txt)
+
           COMMIT_SHA=$(git rev-parse --short=7 HEAD)
           BUILT_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
           RELEASE_NOTES=$(git log -1 --pretty=%s)
-          export DEST APK_NAME APK_PATH COMMIT_SHA BUILT_AT RELEASE_NOTES
+          export DEST APK_NAME APK_PATH DEBUG_DEST DEBUG_APK_NAME DEBUG_APK_PATH COMMIT_SHA BUILT_AT RELEASE_NOTES
 
           python3 - <<'PY'
-          import json, os
+          import json, os, urllib.parse
 
           apk_path = os.environ["APK_PATH"]
           dest = os.environ["DEST"]
@@ -236,8 +247,35 @@ jobs:
           with open(latest_path, "w", encoding="utf-8") as f:
               json.dump(manifest, f, indent=2)
               f.write("\n")
+
+          # Per-branch Debug OTA manifest (no merge needed to test any feat/* or bug/* branch)
+          debug_dest = os.environ["DEBUG_DEST"]
+          debug_apk_path = os.environ["DEBUG_APK_PATH"]
+          debug_sha = open(os.path.join(debug_dest, "SHA256SUMS.txt"), encoding="utf-8").read().strip().split()[0]
+          debug_size = os.path.getsize(debug_apk_path)
+          encoded_branch = urllib.parse.quote(branch, safe="")
+          debug_manifest = {
+              "versionCode": version_code,
+              "versionName": version,
+              "channel": "debug",
+              "commitSha": commit_sha,
+              "builtAtUtc": built_at,
+              "branch": branch,
+              "apkPath": debug_apk_path,
+              "apkUrl": f"https://raw.githubusercontent.com/paramveer665/VeryInterestingCamera/{encoded_branch}/{debug_apk_path}",
+              "sha256": debug_sha,
+              "sizeBytes": debug_size,
+              "releaseNotes": release_notes,
+              "majorNativeUpdate": False,
+              "minNativeVersionCode": min_native,
+          }
+          with open(os.path.join(debug_dest, "latest.json"), "w", encoding="utf-8") as f:
+              json.dump(debug_manifest, f, indent=2)
+              f.write("\n")
+
           print("Live config:", json.dumps({"configVersion": live_version, "minNativeVersionCode": min_native}))
           print("OTA manifest:", json.dumps(manifest, indent=2))
+          print("Debug OTA manifest:", json.dumps(debug_manifest, indent=2))
           PY
 
           SHA_PREFIX=$(cut -d' ' -f1 "$DEST/SHA256SUMS.txt" | cut -c1-12)
@@ -249,6 +287,7 @@ jobs:
             echo "- **Latest OTA Build**: \`v${VERSION}\` (build \`${APP_VERSION_CODE}\`, commit \`${COMMIT_SHA}\`, SHA-256 \`${SHA_PREFIX}...\`)"
             echo "- **OTA Manifest Endpoint**: [\`latest.json\`](latest.json)"
             echo "- **Silent Live Sync Endpoint**: [\`assets/live/config.json\`](../live/config.json)"
+            echo "- **Debug Branch OTA Endpoint**: [\`assets/debug/latest.json\`](../debug/latest.json)"
             echo ""
             echo "| Version | APK | Size | SHA-256 (prefix) | Checksums |"
             echo "| :--- | :--- | :--- | :--- | :--- |"
@@ -265,11 +304,11 @@ jobs:
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add assets/releases/ assets/live/
+          git add assets/releases/ assets/live/ assets/debug/
           if git diff --cached --quiet; then
-            echo "No changes to assets/releases/ or assets/live/ to commit."
+            echo "No changes to assets/releases/, assets/live/, or assets/debug/ to commit."
           else
-            git commit -m "chore(live-sync): publish v${VERSION} build ${APP_VERSION_CODE} & live config [skip ci]"
+            git commit -m "chore(live-sync): publish v${VERSION} build ${APP_VERSION_CODE} & debug branch OTA [skip ci]"
             git pull --rebase origin "${GITHUB_REF_NAME}"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi

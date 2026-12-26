@@ -258,7 +258,8 @@ object OtaUpdateManager {
     fun downloadAndVerifyApk(
         manifest: OtaReleaseManifest,
         targetDir: File,
-        onProgress: (Float) -> Unit = {}
+        onProgress: (Float) -> Unit = {},
+        allowHeadFallback: Boolean = true
     ): File {
         if (!manifest.apkUrl.startsWith("https://")) {
             throw SecurityException("Refusing non-HTTPS OTA download URL")
@@ -280,7 +281,7 @@ object OtaUpdateManager {
 
         val candidates = buildList {
             add("${manifest.apkUrl}?v=${manifest.versionCode}")
-            if (manifest.apkPath.isNotBlank()) {
+            if (allowHeadFallback && manifest.apkPath.isNotBlank()) {
                 add("https://raw.githubusercontent.com/$REPO_SLUG/HEAD/${manifest.apkPath}?v=${manifest.versionCode}")
             }
         }

@@ -58,6 +58,7 @@ import com.veryinterestingcam.app.gl.CameraGlRenderer
 import com.veryinterestingcam.app.ui.AppScreen
 import com.veryinterestingcam.app.ui.CameraViewModel
 import com.veryinterestingcam.app.ui.screens.CameraScreen
+import com.veryinterestingcam.app.ui.screens.DebugVersionScreen
 import com.veryinterestingcam.app.ui.screens.FilmRollScreen
 import com.veryinterestingcam.app.ui.screens.PresetLabScreen
 import com.veryinterestingcam.app.ui.screens.TasteMatcherScreen
@@ -323,6 +324,12 @@ class MainActivity : ComponentActivity() {
                                     onOpenOtaUpdate = {
                                         feedbackEngine.playToggleClack()
                                         viewModel.openUpdateDialog()
+                                    },
+                                    onOpenDebugVersions = {
+                                        if (state.isDebugBuild) {
+                                            feedbackEngine.playToggleClack()
+                                            viewModel.navigate(AppScreen.DEBUG_VERSIONS)
+                                        }
                                     }
                                 )
                             }
@@ -420,6 +427,34 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onDelete = viewModel::deleteShot
                             )
+                        }
+
+                        AppScreen.DEBUG_VERSIONS -> {
+                            if (state.isDebugBuild) {
+                                DebugVersionScreen(
+                                    state = state,
+                                    packageName = packageName,
+                                    onBack = {
+                                        feedbackEngine.playToggleClack()
+                                        viewModel.navigateBack()
+                                    },
+                                    onRefresh = {
+                                        feedbackEngine.playToggleClack()
+                                        viewModel.refreshDebugBranches()
+                                    },
+                                    onInstallBranch = { branchBuild ->
+                                        feedbackEngine.playToggleClack()
+                                        viewModel.downloadAndInstallBranchBuild(branchBuild) { apkFile ->
+                                            if (OtaUpdateInstaller.canInstallPackages(this@MainActivity)) {
+                                                OtaUpdateInstaller.launchApkInstaller(this@MainActivity, apkFile)
+                                            } else {
+                                                viewModel.showStatus("Allow 'Install unknown apps' to switch debug branches")
+                                                OtaUpdateInstaller.openUnknownSourcesSettings(this@MainActivity)
+                                            }
+                                        }
+                                    }
+                                )
+                            }
                         }
                     }
 

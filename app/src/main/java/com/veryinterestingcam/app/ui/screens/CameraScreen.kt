@@ -103,7 +103,8 @@ fun CameraScreen(
     onOpenTasteMatch: () -> Unit,
     onOpenPresetLab: () -> Unit,
     onOpenFilmRoll: () -> Unit,
-    onOpenOtaUpdate: () -> Unit
+    onOpenOtaUpdate: () -> Unit,
+    onOpenDebugVersions: () -> Unit = {}
 ) {
     var focusPoint by remember { mutableStateOf<Offset?>(null) }
 
@@ -282,6 +283,15 @@ fun CameraScreen(
                 compact = true,
                 onClick = onOpenOtaUpdate
             )
+            if (state.isDebugBuild) {
+                PhysicalToggleButton(
+                    label = "VER",
+                    active = true,
+                    ledColor = ViColors.AmberLed,
+                    compact = true,
+                    onClick = onOpenDebugVersions
+                )
+            }
         }
 
         // 2. Recessed Live OpenGL ES 3.0 Viewfinder

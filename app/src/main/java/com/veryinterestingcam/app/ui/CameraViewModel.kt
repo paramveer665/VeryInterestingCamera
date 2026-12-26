@@ -26,6 +26,9 @@ import com.veryinterestingcam.app.model.FrameStyle
 import com.veryinterestingcam.app.model.GridMode
 import com.veryinterestingcam.app.model.PresetSource
 import com.veryinterestingcam.app.model.TasteAnalysisResult
+import com.veryinterestingcam.app.BuildConfig
+import com.veryinterestingcam.app.update.DebugBranchBuild
+import com.veryinterestingcam.app.update.DebugBranchOtaManager
 import com.veryinterestingcam.app.update.LiveConfigBundle
 import com.veryinterestingcam.app.update.LiveConfigSyncManager
 import com.veryinterestingcam.app.update.LiveFeatureFlags
@@ -49,7 +52,8 @@ enum class AppScreen {
     CAMERA,
     TASTE_MATCH,
     PRESET_LAB,
-    FILM_ROLL
+    FILM_ROLL,
+    DEBUG_VERSIONS
 }
 
 enum class DialMode(val label: String) {
@@ -140,6 +144,16 @@ data class CameraUiState(
     val downloadedApkFile: File? = null,
     val showUpdateDialog: Boolean = false,
     val updateStatusNote: String? = null,
+    // Debug-build-only branch OTA switcher & version metadata (hidden in release builds)
+    val isDebugBuild: Boolean = BuildConfig.DEBUG,
+    val installedBranch: String = BuildConfig.BUILD_BRANCH,
+    val installedCommitSha: String = BuildConfig.BUILD_COMMIT_SHA,
+    val installedBuildTimeUtc: String = BuildConfig.BUILD_TIME_UTC,
+    val debugBranchBuilds: List<DebugBranchBuild> = emptyList(),
+    val isLoadingDebugBranches: Boolean = false,
+    val debugBranchError: String? = null,
+    val downloadingBranchName: String? = null,
+    val branchDownloadProgress: Float = 0f,
     // Feedback banner
     val statusMessage: String? = null
 )
@@ -231,6 +245,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         } else if (screen == AppScreen.FILM_ROLL) {
             _uiState.update { it.copy(currentScreen = screen) }
             refreshFilmRoll()
+        } else if (screen == AppScreen.DEBUG_VERSIONS && BuildConfig.DEBUG) {
+            _uiState.update { it.copy(currentScreen = screen) }
+            refreshDebugBranches()
         } else {
             _uiState.update { it.copy(currentScreen = screen) }
         }
@@ -1056,6 +1073,87 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                         isDownloadingUpdate = false,
                         updateDownloadProgress = 0f,
                         updateStatusNote = "Update failed: ${t.message ?: "download error"}"
+                    )
+                }
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Debug-Build-Only Branch OTA Switcher (hidden & no-op in release builds)
+    // -----------------------------------------------------------------------------------------
+
+    fun refreshDebugBranches() {
+        if (!BuildConfig.DEBUG || _uiState.value.isLoadingDebugBranches) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingDebugBranches = true, debugBranchError = null) }
+            val result = withContext(Dispatchers.IO) {
+                DebugBranchOtaManager.fetchAvailableBranchBuilds()
+            }
+            result.fold(
+                onSuccess = { list ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingDebugBranches = false,
+                            debugBranchBuilds = list,
+                            debugBranchError = null
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingDebugBranches = false,
+                            debugBranchError = err.message ?: "Failed to load GitHub branches"
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun downloadAndInstallBranchBuild(
+        build: DebugBranchBuild,
+        onReadyToInstall: (File) -> Unit
+    ) {
+        if (!BuildConfig.DEBUG) return
+        val manifest = build.manifest ?: return
+        if (_uiState.value.downloadingBranchName != null) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    downloadingBranchName = build.branch,
+                    branchDownloadProgress = 0f,
+                    debugBranchError = null
+                )
+            }
+            try {
+                val apkFile = withContext(Dispatchers.IO) {
+                    val otaDir = File(getApplication<Application>().cacheDir, "ota")
+                    OtaUpdateManager.downloadAndVerifyApk(
+                        manifest = manifest,
+                        targetDir = otaDir,
+                        onProgress = { progress ->
+                            _uiState.update { it.copy(branchDownloadProgress = progress) }
+                        },
+                        allowHeadFallback = false
+                    )
+                }
+                _uiState.update {
+                    it.copy(
+                        downloadingBranchName = null,
+                        branchDownloadProgress = 1f,
+                        statusMessage = "Verified ${build.branch} (v${manifest.versionName} · b${manifest.versionCode})"
+                    )
+                }
+                onReadyToInstall(apkFile)
+            } catch (t: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        downloadingBranchName = null,
+                        branchDownloadProgress = 0f,
+                        debugBranchError = "Branch OTA failed for ${build.branch}: ${t.message ?: "download error"}"
                     )
                 }
             }

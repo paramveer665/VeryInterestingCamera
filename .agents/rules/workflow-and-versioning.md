@@ -29,7 +29,8 @@ Update the fallback `APP_VERSION_NAME` in `app/build.gradle.kts` (`line 7`) befo
 ## 3. Codebase Guardrails
 - **Architecture first**: Activate the `vicam-architecture` skill before exploring files broadly to jump straight to the right module.
 - **API 26 safety (`minSdk = 26`)**: Guard API 27+/29+/33+ calls (e.g. `VibrationEffect.EFFECT_*` under `SDK_INT >= Q`, API 27 XML attrs in `values-v27/`) so `lintDebug` passes.
-- **Keep core modules pure Kotlin**: `model`, `color`, `data` (except `MediaStoreRepository`), `gl/ShaderSources.kt`, `audio/TactileSoundSynthesizer.kt`, `update/OtaUpdateManager.kt`, and `update/LiveConfigSyncManager.kt` must stay free of Compose/Maven dependencies so offline JVM tests run.
+- **Keep core modules pure Kotlin**: `model`, `color`, `data` (except `MediaStoreRepository`), `gl/ShaderSources.kt`, `audio/TactileSoundSynthesizer.kt`, `update/OtaUpdateManager.kt`, `update/DebugBranchOtaManager.kt`, and `update/LiveConfigSyncManager.kt` must stay free of Compose/Maven dependencies so offline JVM tests run.
 - **Never break shader constants**: Keep `const val CAMERA_FRAGMENT_SHADER` and `STILL_FRAGMENT_SHADER` intact in `ShaderSources.kt`.
-- **CI loop prevention**: Keep `assets/releases/**` and `assets/live/**` in `paths-ignore` inside `.github/workflows/android-ci.yml`.
+- **CI loop prevention**: Keep `assets/releases/**`, `assets/live/**`, and `assets/debug/**` in `paths-ignore` inside `.github/workflows/android-ci.yml`.
+- **Debug vs Release OTA channels**: Every `bug/*` and `feat/*` push automatically publishes `assets/debug/latest.json` + `assets/debug/VeryInterestingCamera-debug.apk` (`com.veryinterestingcam.app.debug`, **VI·Cam Debug**) for merge-free OTA testing via the debug-only **VER** screen. Only merge into `feat/very-interesting-camera` to roll out the Release OTA (`com.veryinterestingcam.app`).
 - **Brand & License**: Keep app name **VeryInteresting Camera**, package `com.veryinterestingcam.app`, and **MITNC** license (`LICENSE`).
