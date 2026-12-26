@@ -1,6 +1,5 @@
 package com.veryinterestingcam.app.ui.components
 
-import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -50,7 +49,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -77,7 +75,6 @@ fun KnurledDialWheel(
     labelRight: String = "",
     pxPerDetent: Float = 34f
 ) {
-    val view = LocalView.current
     val currentOnStepDelta by rememberUpdatedState(onStepDelta)
     var scrollOffset by remember { mutableFloatStateOf(0f) }
     var accumulatedPx by remember { mutableFloatStateOf(0f) }
@@ -131,7 +128,6 @@ fun KnurledDialWheel(
                         val steps = (accumulatedPx / detentPx).toInt()
                         if (steps != 0) {
                             accumulatedPx -= steps * detentPx
-                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             // Dragging left moves to next item (+), dragging right moves to prev (-)
                             currentOnStepDelta(-steps)
                         }
@@ -419,7 +415,6 @@ fun HardwareSlider(
     accentColor: Color = ViColors.SignalOrange,
     onTick: (() -> Unit)? = null
 ) {
-    val view = LocalView.current
     var lastDetent by remember { mutableFloatStateOf(value) }
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -449,7 +444,6 @@ fun HardwareSlider(
                 val span = valueRange.endInclusive - valueRange.start
                 if (onTick != null && span > 0f && abs(next - lastDetent) / span >= 0.06f) {
                     lastDetent = next
-                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     onTick()
                 }
                 onValueChange(next)
