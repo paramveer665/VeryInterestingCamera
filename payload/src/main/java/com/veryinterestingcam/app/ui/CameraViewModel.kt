@@ -292,7 +292,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         } else if (screen == AppScreen.FILM_ROLL) {
             _uiState.update { it.copy(currentScreen = screen) }
             refreshFilmRoll()
-        } else if (screen == AppScreen.DEBUG_VERSIONS && BuildConfig.DEBUG) {
+        } else if (screen == AppScreen.DEBUG_VERSIONS && isDebugHost()) {
             _uiState.update { it.copy(currentScreen = screen) }
             refreshDebugBranches()
         } else {

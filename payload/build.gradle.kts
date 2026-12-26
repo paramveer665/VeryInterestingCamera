@@ -135,12 +135,20 @@ val buildHotPayloadDex = tasks.register("buildHotPayloadDex") {
                 f.extension.equals("jar", ignoreCase = true) -> cpJars.add(f)
                 f.extension.equals("aar", ignoreCase = true) -> {
                     ZipFile(f).use { zip ->
-                        val entry = zip.getEntry("classes.jar") ?: return@use
-                        val extracted = File(cpDir, "${idx++}_${f.nameWithoutExtension}.jar")
-                        zip.getInputStream(entry).use { input ->
-                            extracted.outputStream().use { output -> input.copyTo(output) }
+                        val entries = zip.entries()
+                        while (entries.hasMoreElements()) {
+                            val entry = entries.nextElement()
+                            if (entry.isDirectory) continue
+                            val name = entry.name
+                            if (name == "classes.jar" || (name.startsWith("libs/") && name.endsWith(".jar"))) {
+                                val safeName = name.replace('/', '_')
+                                val extracted = File(cpDir, "${idx++}_${f.nameWithoutExtension}_$safeName")
+                                zip.getInputStream(entry).use { input ->
+                                    extracted.outputStream().use { output -> input.copyTo(output) }
+                                }
+                                cpJars.add(extracted)
+                            }
                         }
-                        cpJars.add(extracted)
                     }
                 }
             }

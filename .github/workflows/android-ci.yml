@@ -104,10 +104,26 @@ jobs:
           echo "BUILD_TIME_UTC=$(date -u +"%Y-%m-%dT%H:%M:%SZ")" >> "$GITHUB_ENV"
 
       - name: Run JVM unit tests (payload + sideload + play)
-        run: ./gradlew :payload:testDebugUnitTest :app:testSideloadDebugUnitTest :app:testPlayDebugUnitTest --stacktrace
+        run: |
+          set -o pipefail
+          rm -f /tmp/ci-step.log
+          if ! ./gradlew :payload:testDebugUnitTest :app:testSideloadDebugUnitTest :app:testPlayDebugUnitTest --stacktrace 2>&1 | tee /tmp/ci-step.log; then
+            grep -E "^(e: |FAILURE:|> Task .* FAILED|.*Exception:|.*Error:)" /tmp/ci-step.log | head -n 40 | while IFS= read -r line; do
+              echo "::error title=Unit Tests::$line"
+            done
+            exit 1
+          fi
 
       - name: Run Android Lint (sideload + play)
-        run: ./gradlew :app:lintSideloadDebug :app:lintPlayDebug --stacktrace
+        run: |
+          set -o pipefail
+          rm -f /tmp/ci-step.log
+          if ! ./gradlew :app:lintSideloadDebug :app:lintPlayDebug --stacktrace 2>&1 | tee /tmp/ci-step.log; then
+            grep -E "^(e: |FAILURE:|> Task .* FAILED|.*Exception:|.*Error:|.*Fatal:)" /tmp/ci-step.log | head -n 40 | while IFS= read -r line; do
+              echo "::error title=Android Lint::$line"
+            done
+            exit 1
+          fi
 
       - name: Annotate Lint Errors on Failure
         if: failure()
@@ -128,7 +144,15 @@ jobs:
           echo "Play flavor cleanliness verified."
 
       - name: Build Hot-Swap DEX & Flavor APKs
-        run: ./gradlew :payload:buildHotPayloadDex :app:assembleSideloadDebug :app:assembleSideloadRelease :app:assemblePlayRelease --stacktrace
+        run: |
+          set -o pipefail
+          rm -f /tmp/ci-step.log
+          if ! ./gradlew :payload:buildHotPayloadDex :app:assembleSideloadDebug :app:assembleSideloadRelease :app:assemblePlayRelease --stacktrace 2>&1 | tee /tmp/ci-step.log; then
+            grep -E "^(e: |FAILURE:|> Task .* FAILED|.*Exception:|.*Error:)" /tmp/ci-step.log | head -n 40 | while IFS= read -r line; do
+              echo "::error title=Build::$line"
+            done
+            exit 1
+          fi
 
       - name: Upload Sideload Debug APK
         uses: actions/upload-artifact@v4
@@ -174,7 +198,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: android-lint-report
-          path: app/build/reports/lint-results-debug.html
+          path: app/build/reports/lint-results-*.html
           retention-days: 30
 
       - name: Sign & Publish Hot-Swap Bundles (and gated Shell APKs on ABI bump)
