@@ -1,1 +1,1 @@
-362bba785c9319ee2825e64867364a16e6d10bacad8eb7c6fd546e29abb71034  VeryInterestingCamera-debug.apk
+7a204018c9527b216d36237878ca06e851354caca4472b708561fb48e4af7c89  VeryInterestingCamera-debug.apk
