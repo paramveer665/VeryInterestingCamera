@@ -472,7 +472,7 @@ layout(location = 1) in vec2 aTexCoord;
 
 // xy = uv offset, zw = uv scale (center-crop in GPU)
 uniform vec4 uCropRect;
-// 1.0 flips Y for Android Bitmap <-> OpenGL glReadPixels alignment
+// Optional vertical flip (0.0 keeps upright orientation for GLUtils.texImage2D -> glReadPixels -> Bitmap)
 uniform float uFlipY;
 
 out vec2 vTexCoord;

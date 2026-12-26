@@ -307,7 +307,8 @@ class CameraController(
                         val bytes = ByteArray(buffer.remaining())
                         buffer.get(bytes)
                         val rotation = image.imageInfo.rotationDegrees
-                        onCaptured(bytes, rotation, isFrontCamera)
+                        // Keep front camera mirrored in live viewfinder only; save stills in true orientation
+                        onCaptured(bytes, rotation, false)
                     } catch (t: Throwable) {
                         onCaptureError(t)
                     } finally {
@@ -350,7 +351,8 @@ class CameraController(
                         rotationDegrees = rotation
                     )
                     mainExecutor.execute { bindCamera(owner, st) }
-                    onCaptured(payload.jpegBytes, payload.dngBytes, payload.rotationDegrees, isFrontCamera)
+                    // Keep front camera mirrored in live viewfinder only; save stills in true orientation
+                    onCaptured(payload.jpegBytes, payload.dngBytes, payload.rotationDegrees, false)
                 } catch (t: Throwable) {
                     mainExecutor.execute {
                         bindCamera(owner, st)

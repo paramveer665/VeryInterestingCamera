@@ -257,8 +257,9 @@ object ImageBurnInProcessor {
             GLES30.glBindTexture(GLES30.GL_TEXTURE_3D, lutTex)
 
             GLES30.glUniform4f(uCropRect, uvOffsetX, uvOffsetY, uvScaleX, uvScaleY)
-            // Flip Y during draw so glReadPixels (bottom-to-top) produces top-to-bottom Android Bitmap rows directly.
-            GLES30.glUniform1f(uFlipY, 1.0f)
+            // GLUtils.texImage2D uploads Bitmap row 0 (top) to OpenGL v=0, and glReadPixels reads
+            // FBO row 0 (v=0) directly into Bitmap row 0 (top), so uFlipY must be 0.0f to stay upright.
+            GLES30.glUniform1f(uFlipY, 0.0f)
 
             binder.bind(
                 gradeIn = grade,
