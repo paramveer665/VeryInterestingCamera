@@ -88,10 +88,18 @@ val buildHotPayloadDex = tasks.register("buildHotPayloadDex") {
     val aarFile = layout.buildDirectory.file("outputs/aar/payload-release.aar")
     val outDir = layout.buildDirectory.dir("outputs/hot")
     val tmpDir = layout.buildDirectory.dir("tmp/hotPayload")
-    val compileClasspath = configurations.getByName("releaseCompileClasspath")
+    val artifactTypeAttr = org.gradle.api.attributes.Attribute.of("artifactType", String::class.java)
+    val compileClasspathJars = configurations.getByName("releaseCompileClasspath")
+        .incoming
+        .artifactView {
+            attributes {
+                attribute(artifactTypeAttr, "android-classes-jar")
+            }
+        }
+        .files
 
     inputs.file(aarFile)
-    inputs.files(compileClasspath)
+    inputs.files(compileClasspathJars)
     outputs.file(outDir.map { it.file("payload.dex") })
 
     doLast {
@@ -129,7 +137,7 @@ val buildHotPayloadDex = tasks.register("buildHotPayloadDex") {
 
         val cpJars = ArrayList<File>()
         var idx = 0
-        compileClasspath.files.forEach { f ->
+        compileClasspathJars.files.forEach { f ->
             if (!f.exists()) return@forEach
             when {
                 f.extension.equals("jar", ignoreCase = true) -> cpJars.add(f)
