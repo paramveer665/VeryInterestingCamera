@@ -13,6 +13,9 @@ Never stack unrelated requests onto an existing branch. Before making edits for 
 
 Consolidate **all** commits for that single request onto its branch, and **always push every `feat/*` and `bug/*` branch to `origin` after committing** (do not leave it local-only) so GitHub Actions automatically builds, ECDSA-signs, and publishes a **Pure OTA `.dex` hot-swap bundle** (`assets/hot/debug/`). Only merge or push into `feat/very-interesting-camera` when the user asks to release or merge.
 
+- **Release source of truth**: `feat/very-interesting-camera` is the sole release branch. Approving a branch in the Debug app merges it into `feat/very-interesting-camera` (via `promote-branch.yml`) to publish `assets/hot/release/{payload.dex,latest.json}` and `VeryInterestingCamera-sideload-release-apk`. Never stack unrelated feature branches on top of each other.
+- **Safe branch cleanup**: Before deleting any branch, check `assets/debug/latest.json` and `assets/hot/debug/latest.json` on all remaining branches for cross-branch `apkUrl`/`dexUrl` references and repoint them to their own branch (`[skip ci]`). Compare actual file diffs against `feat/very-interesting-camera` (not just `ahead_by`/`behind_by`) to detect already-landed commits with different SHAs.
+
 ## 2. Proper App Versioning (SemVer)
 Update the fallback `APP_VERSION_NAME` in `app/build.gradle.kts` (`line 7`) before committing (one SemVer bump per branch/request):
 
@@ -38,4 +41,6 @@ Update the fallback `APP_VERSION_NAME` in `app/build.gradle.kts` (`line 7`) befo
 - **Never break shader constants**: Keep `const val CAMERA_FRAGMENT_SHADER` and `STILL_FRAGMENT_SHADER` intact in `ShaderSources.kt`.
 - **CI loop prevention**: Keep `assets/releases/**`, `assets/live/**`, `assets/debug/**`, and `assets/hot/**` in `paths-ignore` inside `.github/workflows/android-ci.yml`.
 - **Debug vs Release OTA channels**: Every `bug/*` and `feat/*` push publishes `assets/hot/debug/{payload.dex,latest.json}` (auto-updates tracked branch + 1-tap live switching/rollback in **VER**). Merging into `feat/very-interesting-camera` publishes `assets/hot/release/{payload.dex,latest.json}` (silently stages & swaps on resume or `APPLY NOW`).
+- **Legacy (`NO .DEX`) branch migration**: When bringing an older branch onto the hot-swap pipeline, merge the hot-swap base from `feat/very-interesting-camera` (keep `SHELL_ABI_VERSION` unchanged unless Shell code changes), confirm renamed files in `payload/src/` preserve all feature code/tests, repoint `assets/debug/latest.json` to the branch itself, and push to `origin` so CI signs and publishes `assets/hot/debug/payload.dex` with `OTA_SIGNING_PRIVATE_KEY`.
+- **Always specify `sideload` artifacts for hot-swap**: When directing users to download a bootstrap APK from GitHub Actions, point to `VeryInterestingCamera-sideload-debug-apk` (Debug) or `VeryInterestingCamera-sideload-release-apk` (Release) — never `play-release-apk` or legacy non-hot-swap `assets/releases/` APKs.
 - **Brand & License**: Keep app name **VeryInteresting Camera**, package `com.veryinterestingcam.app`, and **MITNC** license (`LICENSE`).
