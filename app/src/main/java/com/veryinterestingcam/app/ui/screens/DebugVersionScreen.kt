@@ -95,7 +95,7 @@ fun DebugVersionScreen(
                     text = "OTA switch any bug/* or feat/* branch without merging",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 9.sp,
-                    color = ViColors.MutedSteel,
+                    color = ViColors.AluminumMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -162,14 +162,14 @@ fun DebugVersionScreen(
                 text = "Commit: ${state.installedCommitSha}  ·  Pkg: $packageName",
                 fontFamily = FontFamily.Monospace,
                 fontSize = 10.sp,
-                color = ViColors.MutedSteel
+                color = ViColors.AluminumMuted
             )
             if (state.installedBuildTimeUtc.isNotBlank()) {
                 Text(
                     text = "Built: ${state.installedBuildTimeUtc}",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 9.sp,
-                    color = ViColors.MutedSteel
+                    color = ViColors.AluminumMuted
                 )
             }
         }
@@ -199,14 +199,14 @@ fun DebugVersionScreen(
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,
                 fontSize = 10.sp,
-                color = ViColors.MutedSteel,
+                color = ViColors.AluminumMuted,
                 letterSpacing = 0.8.sp
             )
             Text(
                 text = "DEBUG CHANNEL ONLY",
                 fontFamily = FontFamily.Monospace,
                 fontSize = 9.sp,
-                color = ViColors.MutedSteel
+                color = ViColors.AluminumMuted
             )
         }
 
@@ -224,7 +224,7 @@ fun DebugVersionScreen(
                         text = "Discovering GitHub branches & debug OTAs...",
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
-                        color = ViColors.MutedSteel
+                        color = ViColors.AluminumMuted
                     )
                 }
             }
@@ -269,7 +269,7 @@ private fun BranchBuildCard(
         BranchKind.FEAT -> ViColors.ReadySage
         BranchKind.DEFAULT -> ViColors.SignalOrange
         BranchKind.CICD -> ViColors.SkyLut
-        BranchKind.OTHER -> ViColors.MutedSteel
+        BranchKind.OTHER -> ViColors.AluminumMuted
     }
     val manifest = build.manifest
     val isOlder = manifest != null && manifest.versionCode < installedVersionCode && !isCurrent
@@ -355,7 +355,7 @@ private fun BranchBuildCard(
                     text = "Built ${manifest.builtAtUtc}",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 8.sp,
-                    color = ViColors.MutedSteel
+                    color = ViColors.AluminumMuted
                 )
             }
 
@@ -390,7 +390,7 @@ private fun BranchBuildCard(
                         },
                         fontFamily = FontFamily.Monospace,
                         fontSize = 8.sp,
-                        color = if (isOlder) ViColors.SignalOrange else ViColors.MutedSteel,
+                        color = if (isOlder) ViColors.SignalOrange else ViColors.AluminumMuted,
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(Modifier.width(8.dp))
@@ -404,13 +404,13 @@ private fun BranchBuildCard(
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp,
-                        color = if (enabled) ViColors.ChassisGraphite else ViColors.MutedSteel,
+                        color = if (enabled) ViColors.ChassisGraphite else ViColors.AluminumMuted,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .background(
                                 when {
                                     !enabled -> ViColors.InsetWell
-                                    isCurrent -> ViColors.MutedSteel
+                                    isCurrent -> ViColors.AluminumMuted
                                     isOlder -> ViColors.SignalOrange
                                     else -> Color(0xFFF5B742)
                                 }
@@ -425,7 +425,7 @@ private fun BranchBuildCard(
                 text = "Commit ${build.headSha} · No debug OTA APK published yet (push a change to trigger CI)",
                 fontFamily = FontFamily.Monospace,
                 fontSize = 9.sp,
-                color = ViColors.MutedSteel
+                color = ViColors.AluminumMuted
             )
         }
     }
