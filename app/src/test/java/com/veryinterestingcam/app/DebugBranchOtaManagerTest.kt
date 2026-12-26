@@ -72,7 +72,82 @@ class DebugBranchOtaManagerTest {
 
         val sorted = DebugBranchOtaManager.sortBranches(unsorted)
         assertEquals("bug/fix-flip", sorted[0].branch)
+        assertEquals(1, sorted[0].queuePosition)
         assertEquals("feat/very-interesting-camera", sorted[1].branch)
+        assertEquals(null, sorted[1].queuePosition)
         assertEquals("feat/old-no-manifest", sorted[2].branch)
+        assertEquals(null, sorted[2].queuePosition)
+    }
+
+    @Test
+    fun assignFifoQueue_preservesOrderEvenWhenOlderBranchIsIterated() {
+        fun manifest(
+            branch: String,
+            code: Long,
+            sha: String,
+            createdUtc: String,
+            builtUtc: String,
+            state: String = "READY"
+        ) = OtaReleaseManifest(
+            versionCode = code,
+            versionName = "1.2.0",
+            channel = "debug",
+            commitSha = sha,
+            builtAtUtc = builtUtc,
+            branch = branch,
+            apkPath = "assets/debug/VeryInterestingCamera-debug.apk",
+            apkUrl = "https://raw.githubusercontent.com/example/app.apk",
+            sha256 = "0".repeat(64),
+            sizeBytes = 1000L,
+            releaseNotes = "note",
+            queueCreatedAtUtc = createdUtc,
+            queueState = state
+        )
+
+        // Branch A was created earlier (01:00), then iterated (builtAt 03:00, build 15).
+        // Branch B was created later (02:00, build 12).
+        val branchA = DebugBranchBuild(
+            branch = "feat/dial-vibe",
+            kind = BranchKind.FEAT,
+            headSha = "aaa2222",
+            manifest = manifest("feat/dial-vibe", 15, "aaa2222", "2026-12-26T01:00:00Z", "2026-12-26T03:00:00Z")
+        )
+        val branchB = DebugBranchBuild(
+            branch = "feat/pro-iso",
+            kind = BranchKind.FEAT,
+            headSha = "bbb1111",
+            manifest = manifest("feat/pro-iso", 12, "bbb1111", "2026-12-26T02:00:00Z", "2026-12-26T02:00:00Z")
+        )
+
+        val sorted = DebugBranchOtaManager.sortBranches(listOf(branchB, branchA))
+        assertEquals("feat/dial-vibe", sorted[0].branch)
+        assertEquals(1, sorted[0].queuePosition)
+        assertEquals(null, sorted[0].blockedByBranch)
+        assertEquals("feat/pro-iso", sorted[1].branch)
+        assertEquals(2, sorted[1].queuePosition)
+        assertEquals("feat/dial-vibe", sorted[1].blockedByBranch)
+
+        // Cannot approve #2 even if running #2's exact commit
+        assertTrue(!DebugBranchOtaManager.canApprove(sorted[1], "feat/pro-iso", "bbb1111"))
+        // Cannot approve #1 if running an older commit SHA
+        assertTrue(!DebugBranchOtaManager.canApprove(sorted[0], "feat/dial-vibe", "aaa1111"))
+        // Can approve #1 when running exact HEAD SHA and not conflicted
+        assertTrue(DebugBranchOtaManager.canApprove(sorted[0], "feat/dial-vibe", "aaa2222"))
+        // Cannot approve #1 if conflicted
+        val conflicted = sorted[0].copy(queueStatus = QueueStatus.CONFLICT)
+        assertTrue(!DebugBranchOtaManager.canApprove(conflicted, "feat/dial-vibe", "aaa2222"))
+    }
+
+    @Test
+    fun buildPromoteDispatchPayload_containsExpectedWorkflowInputs() {
+        val json = DebugBranchOtaManager.buildPromoteDispatchPayload(
+            action = PromoteAction.APPROVE,
+            branch = "feat/dial-vibration-haptics",
+            expectedHeadSha = "59e2228"
+        )
+        assertTrue(json.contains("\"ref\":\"${DebugBranchOtaManager.DEFAULT_BRANCH}\""))
+        assertTrue(json.contains("\"action\":\"approve\""))
+        assertTrue(json.contains("\"branch\":\"feat/dial-vibration-haptics\""))
+        assertTrue(json.contains("\"expected_head_sha\":\"59e2228\""))
     }
 }

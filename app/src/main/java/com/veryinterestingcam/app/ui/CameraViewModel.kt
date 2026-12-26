@@ -29,7 +29,9 @@ import com.veryinterestingcam.app.model.TasteAnalysisResult
 import com.veryinterestingcam.app.BuildConfig
 import com.veryinterestingcam.app.update.DebugBranchBuild
 import com.veryinterestingcam.app.update.DebugBranchOtaManager
+import com.veryinterestingcam.app.update.DebugTokenStore
 import com.veryinterestingcam.app.update.LiveConfigBundle
+import com.veryinterestingcam.app.update.PromoteAction
 import com.veryinterestingcam.app.update.LiveConfigSyncManager
 import com.veryinterestingcam.app.update.LiveFeatureFlags
 import com.veryinterestingcam.app.update.LiveTuningConfig
@@ -154,6 +156,9 @@ data class CameraUiState(
     val debugBranchError: String? = null,
     val downloadingBranchName: String? = null,
     val branchDownloadProgress: Float = 0f,
+    val hasPromoteToken: Boolean = false,
+    val promotingBranchName: String? = null,
+    val promoteStatusMessage: String? = null,
     // Feedback banner
     val statusMessage: String? = null
 )
@@ -1085,10 +1090,18 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun refreshDebugBranches() {
         if (!BuildConfig.DEBUG || _uiState.value.isLoadingDebugBranches) return
+        val app = getApplication<Application>()
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingDebugBranches = true, debugBranchError = null) }
+            val token = withContext(Dispatchers.IO) { DebugTokenStore.loadToken(app) }
+            _uiState.update {
+                it.copy(
+                    isLoadingDebugBranches = true,
+                    debugBranchError = null,
+                    hasPromoteToken = !token.isNullOrBlank()
+                )
+            }
             val result = withContext(Dispatchers.IO) {
-                DebugBranchOtaManager.fetchAvailableBranchBuilds()
+                DebugBranchOtaManager.fetchAvailableBranchBuilds(authToken = token)
             }
             result.fold(
                 onSuccess = { list ->
@@ -1105,6 +1118,103 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                         it.copy(
                             isLoadingDebugBranches = false,
                             debugBranchError = err.message ?: "Failed to load GitHub branches"
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun savePromoteToken(rawToken: String) {
+        if (!BuildConfig.DEBUG) return
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                DebugTokenStore.saveToken(app, rawToken)
+            }
+            val hasToken = withContext(Dispatchers.IO) { DebugTokenStore.hasToken(app) }
+            _uiState.update {
+                it.copy(
+                    hasPromoteToken = hasToken,
+                    promoteStatusMessage = if (hasToken) "GitHub token saved (AndroidKeyStore encrypted)" else "GitHub token cleared",
+                    debugBranchError = null
+                )
+            }
+            refreshDebugBranches()
+        }
+    }
+
+    fun clearPromoteToken() {
+        if (!BuildConfig.DEBUG) return
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                DebugTokenStore.clearToken(app)
+            }
+            _uiState.update {
+                it.copy(
+                    hasPromoteToken = false,
+                    promoteStatusMessage = "GitHub token cleared",
+                    debugBranchError = null
+                )
+            }
+        }
+    }
+
+    fun promoteOrRejectQueueHead(build: DebugBranchBuild, action: PromoteAction) {
+        if (!BuildConfig.DEBUG) return
+        if (_uiState.value.promotingBranchName != null) return
+        val cur = _uiState.value
+        val expectedSha = build.manifest?.commitSha?.takeIf { it.isNotBlank() } ?: build.headSha
+
+        if (action == PromoteAction.APPROVE &&
+            !DebugBranchOtaManager.canApprove(build, cur.installedBranch, cur.installedCommitSha)
+        ) {
+            _uiState.update {
+                it.copy(debugBranchError = "Cannot approve: must be #1 in FIFO queue, conflict-free, and running commit $expectedSha")
+            }
+            return
+        }
+        if (action == PromoteAction.REJECT && !DebugBranchOtaManager.canReject(build)) {
+            _uiState.update {
+                it.copy(debugBranchError = "Only the #1 branch in the FIFO queue can be rejected/archived")
+            }
+            return
+        }
+
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    promotingBranchName = build.branch,
+                    debugBranchError = null,
+                    promoteStatusMessage = null
+                )
+            }
+            val token = withContext(Dispatchers.IO) { DebugTokenStore.loadToken(app) }.orEmpty()
+            val result = withContext(Dispatchers.IO) {
+                DebugBranchOtaManager.dispatchPromoteWorkflow(
+                    action = action,
+                    branch = build.branch,
+                    expectedHeadSha = expectedSha,
+                    authToken = token
+                )
+            }
+            result.fold(
+                onSuccess = {
+                    val verb = if (action == PromoteAction.APPROVE) "Promotion" else "Archive/reject"
+                    _uiState.update {
+                        it.copy(
+                            promotingBranchName = null,
+                            promoteStatusMessage = "$verb dispatched for ${build.branch} ($expectedSha). Refresh in ~30s to see queue update."
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            promotingBranchName = null,
+                            debugBranchError = err.message ?: "Failed to dispatch promote workflow"
                         )
                     }
                 }

@@ -1,0 +1,260 @@
+name: Promote Debug Branch (FIFO)
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Action to perform on the #1 queued branch"
+        required: true
+        type: choice
+        options:
+          - approve
+          - reject
+      branch:
+        description: "Target branch name (must be #1 in FIFO queue)"
+        required: true
+        type: string
+      expected_head_sha:
+        description: "Short/full commit SHA verified on device (required for approve)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: promote-queue
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    name: Validate FIFO & Promote Branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@v4
+        with:
+          ref: feat/very-interesting-camera
+          fetch-depth: 0
+
+      - name: Fetch all remote branches
+        run: git fetch origin '+refs/heads/*:refs/remotes/origin/*' --prune
+
+      - name: Enforce FIFO queue & promote or archive branch
+        env:
+          ACTION: ${{ inputs.action }}
+          TARGET_BRANCH: ${{ inputs.branch }}
+          EXPECTED_SHA: ${{ inputs.expected_head_sha }}
+          DEFAULT_BRANCH: feat/very-interesting-camera
+        run: |
+          set -euo pipefail
+
+          echo "Action=${ACTION} Branch=${TARGET_BRANCH} ExpectedSHA=${EXPECTED_SHA}"
+
+          if [ "${TARGET_BRANCH}" = "${DEFAULT_BRANCH}" ] || [ "${TARGET_BRANCH}" = "main" ]; then
+            echo "::error::Cannot approve or reject the default branch (${TARGET_BRANCH})."
+            exit 1
+          fi
+
+          if ! git rev-parse --verify "origin/${TARGET_BRANCH}" >/dev/null 2>&1; then
+            echo "::error::Remote branch origin/${TARGET_BRANCH} does not exist."
+            exit 1
+          fi
+
+          # 1. Server-side FIFO queue calculation (immutable creation timestamp after merge-base)
+          HEAD_BRANCH=$(python3 - <<'PY'
+          import json, os, subprocess, sys
+          from datetime import datetime, timezone
+
+          default_branch = os.environ["DEFAULT_BRANCH"]
+          target_branch = os.environ["TARGET_BRANCH"]
+
+          def run(cmd):
+              return subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL).strip()
+
+          refs = run(["git", "for-each-ref", "--format=%(refname:short)", "refs/remotes/origin"]).splitlines()
+          queued = []
+          for ref in refs:
+              if not ref.startswith("origin/"):
+                  continue
+              name = ref[len("origin/"):]
+              if name in ("HEAD", default_branch, "main"):
+                  continue
+              if not (name.startswith("feat/") or name.startswith("bug/")):
+                  continue
+
+              created_utc = ""
+              try:
+                  raw = run(["git", "show", f"{ref}:assets/debug/latest.json"])
+                  data = json.loads(raw)
+                  created_utc = (data.get("queueCreatedAtUtc") or data.get("builtAtUtc") or "").strip()
+              except Exception:
+                  created_utc = ""
+
+              if not created_utc:
+                  try:
+                      base = run(["git", "merge-base", f"origin/{default_branch}", ref])
+                      ts = run(["git", "log", "--reverse", "--format=%cI", f"{base}..{ref}", "--", ":!assets/"]).splitlines()
+                      if ts:
+                          dt = datetime.fromisoformat(ts[0].replace("Z", "+00:00")).astimezone(timezone.utc)
+                          created_utc = dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+                  except Exception:
+                      created_utc = "9999-12-31T23:59:59Z"
+
+              queued.append((created_utc or "9999-12-31T23:59:59Z", name))
+
+          queued.sort(key=lambda item: (item[0], item[1]))
+          if not queued:
+              print("::error::No feat/* or bug/* branches in the queue.", file=sys.stderr)
+              sys.exit(1)
+
+          print("FIFO Queue:", file=sys.stderr)
+          for idx, (ts, name) in enumerate(queued, start=1):
+              print(f"  #{idx}: {name} (created={ts})", file=sys.stderr)
+
+          head_name = queued[0][1]
+          if target_branch != head_name:
+              print(f"::error::FIFO blocked: '{target_branch}' cannot be promoted before '{head_name}' (#1).", file=sys.stderr)
+              sys.exit(1)
+          print(head_name)
+          PY
+          )
+          echo "Verified FIFO #1 branch: ${HEAD_BRANCH}"
+
+          ACTUAL_FULL_SHA=$(git rev-parse "origin/${TARGET_BRANCH}")
+          ACTUAL_SHORT_SHA=$(echo "${ACTUAL_FULL_SHA}" | cut -c1-7)
+
+          if [ "${ACTION}" = "reject" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            SAFE_SLUG=$(echo "${TARGET_BRANCH}" | tr '/' '-')
+            TAG_NAME="archive/${SAFE_SLUG}-${ACTUAL_SHORT_SHA}"
+            git tag -f "${TAG_NAME}" "${ACTUAL_FULL_SHA}"
+            git push origin "${TAG_NAME}"
+            git push origin --delete "${TARGET_BRANCH}"
+            echo "Archived ${TARGET_BRANCH} as ${TAG_NAME} and removed from active FIFO queue."
+            exit 0
+          fi
+
+          # 2. Verify tested SHA matches remote HEAD (prevents approving untested commits)
+          if [ -z "${EXPECTED_SHA}" ]; then
+            echo "::error::expected_head_sha is required when action=approve."
+            exit 1
+          fi
+          case "${ACTUAL_FULL_SHA}" in
+            "${EXPECTED_SHA}"*) echo "Verified tested SHA ${EXPECTED_SHA} matches HEAD ${ACTUAL_SHORT_SHA}." ;;
+            *)
+              echo "::error::Branch HEAD moved! Expected ${EXPECTED_SHA}, but remote HEAD is ${ACTUAL_SHORT_SHA}. Install & test latest debug build first."
+              exit 1
+              ;;
+          esac
+
+          # 3. Merge into default branch, preserving default's generated assets/** & computing next SemVer
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout "${DEFAULT_BRANCH}"
+
+          BASE_VERSION=$(python3 - <<'PYV'
+          import re
+          txt = open("app/build.gradle.kts", encoding="utf-8").read()
+          m = re.search(r'APP_VERSION_NAME.*\?:\s*"([0-9]+\.[0-9]+\.[0-9]+)"', txt)
+          print(m.group(1) if m else "1.0.0")
+          PYV
+          )
+
+          set +e
+          git merge --no-ff --no-commit "origin/${TARGET_BRANCH}"
+          MERGE_EXIT=$?
+          set -e
+
+          # Always keep default branch's generated assets/**; post-merge CI regenerates them cleanly
+          git checkout HEAD -- assets/ 2>/dev/null || true
+
+          # Reconcile unmerged files if the only conflicts are in assets/ or app/build.gradle.kts versionName
+          CONFLICT_FILES=$(git diff --name-only --diff-filter=U || true)
+          if [ -n "${CONFLICT_FILES}" ]; then
+            REAL_CONFLICTS=""
+            while IFS= read -r f; do
+              case "${f}" in
+                assets/*)
+                  git checkout HEAD -- "${f}"
+                  git add "${f}"
+                  ;;
+                app/build.gradle.kts)
+                  if python3 - <<'PYC'
+          txt = open("app/build.gradle.kts", encoding="utf-8").read()
+          blocks = txt.split("<<<<<<< ")
+          # Expect at most 1 conflict block, and it must be strictly on APP_VERSION_NAME
+          if len(blocks) != 2:
+              raise SystemExit(1)
+          body = blocks[1].split(">>>>>>> ", 1)[0]
+          if "APP_VERSION_NAME" not in body:
+              raise SystemExit(1)
+          PYC
+                  then
+                    git checkout HEAD -- "${f}"
+                    git add "${f}"
+                  else
+                    REAL_CONFLICTS="${REAL_CONFLICTS} ${f}"
+                  fi
+                  ;;
+                *)
+                  REAL_CONFLICTS="${REAL_CONFLICTS} ${f}"
+                  ;;
+              esac
+            done <<< "${CONFLICT_FILES}"
+
+            if [ -n "${REAL_CONFLICTS}" ]; then
+              git merge --abort || true
+              echo "::error::Merge conflict in:${REAL_CONFLICTS}. Resolve on ${TARGET_BRANCH} and retest."
+              exit 1
+            fi
+          fi
+
+          # Auto-bump SemVer monotonically relative to BASE_VERSION based on branch prefix
+          NEW_VERSION=$(python3 - "${BASE_VERSION}" "${TARGET_BRANCH}" <<'PYB'
+          import re, sys
+          base_ver, branch = sys.argv[1], sys.argv[2]
+          major, minor, patch = [int(x) for x in base_ver.split(".")]
+          if branch.startswith("feat/"):
+              new_ver = f"{major}.{minor + 1}.0"
+          else:
+              new_ver = f"{major}.{minor}.{patch + 1}"
+          path = "app/build.gradle.kts"
+          txt = open(path, encoding="utf-8").read()
+          updated, count = re.subn(
+              r'(APP_VERSION_NAME.*\?:\s*")[^"]+(")',
+              rf'\g<1>{new_ver}\g<2>',
+              txt,
+              count=1,
+          )
+          if count != 1:
+              raise RuntimeError("Could not update APP_VERSION_NAME in app/build.gradle.kts")
+          open(path, "w", encoding="utf-8").write(updated)
+          print(new_ver)
+          PYB
+          )
+          git add app/build.gradle.kts
+
+          # Note: no [skip ci] so android-ci.yml builds & publishes the new Release OTA!
+          git commit -m "merge(${TARGET_BRANCH}): promote approved v${NEW_VERSION} (${ACTUAL_SHORT_SHA})"
+          git push origin "HEAD:${DEFAULT_BRANCH}"
+          git push origin --delete "${TARGET_BRANCH}"
+
+          echo "Promoted ${TARGET_BRANCH} → ${DEFAULT_BRANCH} as v${NEW_VERSION}."
+
+          # 4. Report rebase/conflict status of remaining queued branches against new base
+          REMAINING=$(git for-each-ref --format='%(refname:short)' refs/remotes/origin | grep -E '^origin/(feat|bug)/' | grep -v "^origin/${DEFAULT_BRANCH}$" || true)
+          if [ -n "${REMAINING}" ]; then
+            echo "Remaining queued branches (re-checked against new ${DEFAULT_BRANCH}):"
+            while IFS= read -r ref; do
+              [ -z "${ref}" ] && continue
+              if git merge-tree --write-tree HEAD "${ref}" >/dev/null 2>&1; then
+                echo "  - ${ref#origin/}: CLEAN (needs rebase/retest before approval)"
+              else
+                echo "  - ${ref#origin/}: CONFLICT (needs resolution on branch before approval)"
+              fi
+            done <<< "${REMAINING}"
+          fi

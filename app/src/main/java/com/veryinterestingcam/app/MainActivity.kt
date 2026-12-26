@@ -452,6 +452,28 @@ class MainActivity : ComponentActivity() {
                                                 OtaUpdateInstaller.openUnknownSourcesSettings(this@MainActivity)
                                             }
                                         }
+                                    },
+                                    onApproveBranch = { branchBuild ->
+                                        feedbackEngine.playPresetSnap()
+                                        viewModel.promoteOrRejectQueueHead(
+                                            branchBuild,
+                                            com.veryinterestingcam.app.update.PromoteAction.APPROVE
+                                        )
+                                    },
+                                    onRejectBranch = { branchBuild ->
+                                        feedbackEngine.playToggleClack()
+                                        viewModel.promoteOrRejectQueueHead(
+                                            branchBuild,
+                                            com.veryinterestingcam.app.update.PromoteAction.REJECT
+                                        )
+                                    },
+                                    onSavePromoteToken = { token ->
+                                        feedbackEngine.playToggleClack()
+                                        viewModel.savePromoteToken(token)
+                                    },
+                                    onClearPromoteToken = {
+                                        feedbackEngine.playToggleClack()
+                                        viewModel.clearPromoteToken()
                                     }
                                 )
                             }

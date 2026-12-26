@@ -21,7 +21,11 @@ data class OtaReleaseManifest(
     val sizeBytes: Long,
     val releaseNotes: String,
     val majorNativeUpdate: Boolean = false,
-    val minNativeVersionCode: Long = 0L
+    val minNativeVersionCode: Long = 0L,
+    val queueCreatedAtUtc: String = "",
+    val baseCommitSha: String = "",
+    val baseBranch: String = "",
+    val queueState: String = ""
 )
 
 sealed class OtaCheckResult {
@@ -60,7 +64,11 @@ object OtaManifestParser {
             sizeBytes = (map["sizeBytes"] as? Number)?.toLong() ?: 0L,
             releaseNotes = (map["releaseNotes"] as? String).orEmpty(),
             majorNativeUpdate = map["majorNativeUpdate"] as? Boolean ?: false,
-            minNativeVersionCode = (map["minNativeVersionCode"] as? Number)?.toLong() ?: 0L
+            minNativeVersionCode = (map["minNativeVersionCode"] as? Number)?.toLong() ?: 0L,
+            queueCreatedAtUtc = (map["queueCreatedAtUtc"] as? String).orEmpty(),
+            baseCommitSha = (map["baseCommitSha"] as? String).orEmpty(),
+            baseBranch = (map["baseBranch"] as? String).orEmpty(),
+            queueState = (map["queueState"] as? String).orEmpty()
         )
     }
 

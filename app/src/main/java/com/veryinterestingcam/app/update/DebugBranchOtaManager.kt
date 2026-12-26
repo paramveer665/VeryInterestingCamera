@@ -12,6 +12,20 @@ enum class BranchKind(val label: String) {
     OTHER("BRANCH")
 }
 
+enum class QueueStatus(val label: String) {
+    READY("READY"),
+    NEEDS_REBASE("NEEDS REBASE"),
+    CONFLICT("CONFLICT"),
+    DEFAULT("DEFAULT"),
+    NON_QUEUE("INFO"),
+    UNBUILT("NO BUILD")
+}
+
+enum class PromoteAction(val value: String) {
+    APPROVE("approve"),
+    REJECT("reject")
+}
+
 data class GitHubBranchRef(
     val name: String,
     val headSha: String
@@ -21,20 +35,25 @@ data class DebugBranchBuild(
     val branch: String,
     val kind: BranchKind,
     val headSha: String,
-    val manifest: OtaReleaseManifest?
+    val manifest: OtaReleaseManifest?,
+    val queuePosition: Int? = null,
+    val blockedByBranch: String? = null,
+    val queueStatus: QueueStatus = QueueStatus.UNBUILT
 )
 
 /**
- * Pure-Kotlin discovery manager for branch-aware Debug OTA updates.
+ * Pure-Kotlin discovery & FIFO promotion manager for branch-aware Debug OTA updates.
  * Queries GitHub's Branches API (1 call) and fetches each branch's
- * `assets/debug/latest.json` directly from raw.githubusercontent.com
- * (no rate limit, zero merges required to test any bug or feat branch).
+ * `assets/debug/latest.json` directly from raw.githubusercontent.com.
  */
 object DebugBranchOtaManager {
 
     const val DEFAULT_BRANCH = "feat/very-interesting-camera"
+    const val PROMOTE_WORKFLOW_FILE = "promote-branch.yml"
     const val BRANCHES_API_URL =
         "https://api.github.com/repos/${OtaUpdateManager.REPO_SLUG}/branches?per_page=100"
+    const val PROMOTE_DISPATCH_API_URL =
+        "https://api.github.com/repos/${OtaUpdateManager.REPO_SLUG}/actions/workflows/$PROMOTE_WORKFLOW_FILE/dispatches"
     const val DEBUG_MANIFEST_PATH = "assets/debug/latest.json"
 
     private const val CONNECT_TIMEOUT_MS = 7000
@@ -48,6 +67,8 @@ object DebugBranchOtaManager {
         branchName.startsWith("cicd/") -> BranchKind.CICD
         else -> BranchKind.OTHER
     }
+
+    fun isQueueBranch(kind: BranchKind): Boolean = kind == BranchKind.BUG || kind == BranchKind.FEAT
 
     fun encodeBranchForRawUrl(branchName: String): String {
         return URLEncoder.encode(branchName, "UTF-8").replace("+", "%20")
@@ -77,14 +98,89 @@ object DebugBranchOtaManager {
         return result
     }
 
+    fun queueOrderTimestamp(build: DebugBranchBuild): String {
+        val m = build.manifest ?: return "9999-12-31T23:59:59Z"
+        return m.queueCreatedAtUtc.takeIf { it.isNotBlank() }
+            ?: m.builtAtUtc.takeIf { it.isNotBlank() }
+            ?: "9999-12-31T23:59:59Z"
+    }
+
+    fun resolveQueueStatus(build: DebugBranchBuild): QueueStatus {
+        val m = build.manifest ?: return QueueStatus.UNBUILT
+        if (build.kind == BranchKind.DEFAULT) return QueueStatus.DEFAULT
+        if (!isQueueBranch(build.kind)) return QueueStatus.NON_QUEUE
+        return when (m.queueState.uppercase()) {
+            "CONFLICT" -> QueueStatus.CONFLICT
+            "NEEDS_REBASE" -> QueueStatus.NEEDS_REBASE
+            else -> QueueStatus.READY
+        }
+    }
+
+    /**
+     * Assigns strict FIFO queue positions (1-based) to all built feat and bug branches
+     * sorted by immutable `queueCreatedAtUtc` (never versionCode), so iterating on an older
+     * unapproved branch never reorders or deadlocks the queue.
+     */
+    fun assignFifoQueue(branches: List<DebugBranchBuild>): List<DebugBranchBuild> {
+        val queueEligible = branches
+            .filter { isQueueBranch(it.kind) && it.manifest != null }
+            .sortedWith(compareBy<DebugBranchBuild> { queueOrderTimestamp(it) }.thenBy { it.branch })
+
+        val headBranch = queueEligible.firstOrNull()?.branch
+        val positionByBranch = HashMap<String, Int>()
+        queueEligible.forEachIndexed { index, b -> positionByBranch[b.branch] = index + 1 }
+
+        return branches.map { b ->
+            val pos = positionByBranch[b.branch]
+            b.copy(
+                queuePosition = pos,
+                blockedByBranch = if (pos != null && pos > 1) headBranch else null,
+                queueStatus = resolveQueueStatus(b)
+            )
+        }
+    }
+
+    fun canApprove(
+        build: DebugBranchBuild,
+        installedBranch: String,
+        installedCommitSha: String
+    ): Boolean {
+        val m = build.manifest ?: return false
+        if (build.queuePosition != 1) return false
+        if (build.queueStatus == QueueStatus.CONFLICT) return false
+        return installedBranch == build.branch &&
+            installedCommitSha.isNotBlank() &&
+            installedCommitSha == m.commitSha
+    }
+
+    fun canReject(build: DebugBranchBuild): Boolean {
+        return build.queuePosition == 1 && isQueueBranch(build.kind)
+    }
+
     fun sortBranches(branches: List<DebugBranchBuild>): List<DebugBranchBuild> {
-        return branches.sortedWith(
-            compareByDescending<DebugBranchBuild> { it.manifest != null }
-                .thenByDescending { it.manifest?.versionCode ?: -1L }
+        return assignFifoQueue(branches).sortedWith(
+            compareBy<DebugBranchBuild> { it.queuePosition == null }
+                .thenBy { it.queuePosition ?: Int.MAX_VALUE }
+                .thenByDescending { it.manifest != null }
                 .thenBy { branchSortRank(it.kind) }
+                .thenByDescending { it.manifest?.versionCode ?: -1L }
                 .thenBy { it.branch }
         )
     }
+
+    fun buildPromoteDispatchPayload(
+        action: PromoteAction,
+        branch: String,
+        expectedHeadSha: String
+    ): String {
+        val escAction = jsonEscape(action.value)
+        val escBranch = jsonEscape(branch)
+        val escSha = jsonEscape(expectedHeadSha)
+        return """{"ref":"$DEFAULT_BRANCH","inputs":{"action":"$escAction","branch":"$escBranch","expected_head_sha":"$escSha"}}"""
+    }
+
+    private fun jsonEscape(raw: String): String =
+        raw.replace("\\", "\\\\").replace("\"", "\\\"")
 
     private fun branchSortRank(kind: BranchKind): Int = when (kind) {
         BranchKind.BUG -> 0
@@ -94,8 +190,8 @@ object DebugBranchOtaManager {
         BranchKind.OTHER -> 4
     }
 
-    fun fetchAvailableBranchBuilds(): Result<List<DebugBranchBuild>> {
-        val branchesJson = httpGetText(BRANCHES_API_URL, "application/vnd.github+json")
+    fun fetchAvailableBranchBuilds(authToken: String? = null): Result<List<DebugBranchBuild>> {
+        val branchesJson = httpGetText(BRANCHES_API_URL, "application/vnd.github+json", authToken)
             ?: return Result.failure(IllegalStateException("Unable to reach GitHub branches API"))
 
         val refs = try {
@@ -110,7 +206,7 @@ object DebugBranchOtaManager {
 
         val builds = refs.map { ref ->
             val manifestUrl = buildRawManifestUrl(ref.name, ref.headSha)
-            val manifestJson = httpGetText(manifestUrl, "application/json")
+            val manifestJson = httpGetText(manifestUrl, "application/json", null)
             val manifest = if (manifestJson != null) {
                 try {
                     OtaManifestParser.parse(manifestJson)
@@ -130,7 +226,59 @@ object DebugBranchOtaManager {
         return Result.success(sortBranches(builds))
     }
 
-    private fun httpGetText(urlStr: String, accept: String): String? {
+    fun dispatchPromoteWorkflow(
+        action: PromoteAction,
+        branch: String,
+        expectedHeadSha: String,
+        authToken: String
+    ): Result<Unit> {
+        val cleanToken = authToken.trim()
+        if (cleanToken.isEmpty()) {
+            return Result.failure(IllegalStateException("Add a GitHub PAT (Actions: Read & Write) in the key icon first"))
+        }
+        var conn: HttpURLConnection? = null
+        return try {
+            val payload = buildPromoteDispatchPayload(action, branch, expectedHeadSha)
+            conn = (URL(PROMOTE_DISPATCH_API_URL).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = true
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("Authorization", "Bearer $cleanToken")
+                setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("User-Agent", USER_AGENT)
+            }
+            conn.outputStream.use { out ->
+                out.write(payload.toByteArray(Charsets.UTF_8))
+            }
+            val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_NO_CONTENT || code in 200..299) {
+                Result.success(Unit)
+            } else {
+                val errBody = try {
+                    conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                } catch (_: Throwable) {
+                    ""
+                }
+                val hint = when (code) {
+                    401 -> "Token rejected (401). Check your GitHub PAT."
+                    403 -> "Forbidden (403). Grant Actions: Read & Write on VeryInterestingCamera."
+                    404 -> "Workflow not found (404). Ensure promote-branch.yml is on $DEFAULT_BRANCH."
+                    else -> "GitHub API HTTP $code"
+                }
+                Result.failure(IllegalStateException(if (errBody.isNotBlank()) "$hint" else hint))
+            }
+        } catch (t: Throwable) {
+            Result.failure(IllegalStateException("Dispatch failed: ${t.message ?: "network error"}"))
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun httpGetText(urlStr: String, accept: String, authToken: String?): String? {
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
@@ -141,6 +289,9 @@ object DebugBranchOtaManager {
                 setRequestProperty("Accept", accept)
                 setRequestProperty("User-Agent", USER_AGENT)
                 setRequestProperty("Cache-Control", "no-cache")
+                if (!authToken.isNullOrBlank()) {
+                    setRequestProperty("Authorization", "Bearer ${authToken.trim()}")
+                }
             }
             if (conn.responseCode == HttpURLConnection.HTTP_OK) {
                 conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
