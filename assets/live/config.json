@@ -1,9 +1,9 @@
 {
-  "configVersion": 2,
+  "configVersion": 3,
   "minNativeVersionCode": 1,
-  "updatedAtUtc": "2026-12-26T01:29:13Z",
-  "commitSha": "f01e3a6",
-  "note": "feat(live-sync): add silent background live config sync and suppress minor OTA nags",
+  "updatedAtUtc": "2026-12-26T01:43:55Z",
+  "commitSha": "e5c5386",
+  "note": "fix(camera): save images upright and keep front-camera mirroring preview-only",
   "tuning": {
     "dialPxPerDetent": 34.0,
     "meterIntervalMs": 160,

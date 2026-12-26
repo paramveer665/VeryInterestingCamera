@@ -1,1 +1,1 @@
-d45c9cc1658adb107fcfabcf1c045edf8a3d5db04559a28f8b88f3c86389ad06  VeryInterestingCamera-v1.0.0-release.apk
+1d88daa8268ab43664a720aa8b4025f5fd8257705e0ad802bd96efd1a2a81dfb  VeryInterestingCamera-v1.0.0-release.apk

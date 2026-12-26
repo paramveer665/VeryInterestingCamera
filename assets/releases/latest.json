@@ -1,15 +1,15 @@
 {
-  "versionCode": 6,
+  "versionCode": 7,
   "versionName": "1.0.0",
   "channel": "ci",
-  "commitSha": "f01e3a6",
-  "builtAtUtc": "2026-12-26T01:29:13Z",
+  "commitSha": "e5c5386",
+  "builtAtUtc": "2026-12-26T01:43:55Z",
   "branch": "feat/very-interesting-camera",
   "apkPath": "assets/releases/v1.0.0/VeryInterestingCamera-v1.0.0-release.apk",
   "apkUrl": "https://raw.githubusercontent.com/paramveer665/VeryInterestingCamera/feat/very-interesting-camera/assets/releases/v1.0.0/VeryInterestingCamera-v1.0.0-release.apk",
-  "sha256": "d45c9cc1658adb107fcfabcf1c045edf8a3d5db04559a28f8b88f3c86389ad06",
-  "sizeBytes": 11632835,
-  "releaseNotes": "feat(live-sync): add silent background live config sync and suppress minor OTA nags",
+  "sha256": "1d88daa8268ab43664a720aa8b4025f5fd8257705e0ad802bd96efd1a2a81dfb",
+  "sizeBytes": 11632831,
+  "releaseNotes": "fix(camera): save images upright and keep front-camera mirroring preview-only",
   "majorNativeUpdate": false,
   "minNativeVersionCode": 1
 }
