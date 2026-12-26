@@ -3,6 +3,7 @@ package com.veryinterestingcam.app.ui.screens
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -70,6 +71,14 @@ fun FilmRollScreen(
     val context = LocalContext.current
     var selectedShot by remember { mutableStateOf<CapturedPhotoItem?>(null) }
     var pendingDelete by remember { mutableStateOf<CapturedPhotoItem?>(null) }
+
+    BackHandler(enabled = selectedShot != null || pendingDelete != null) {
+        if (pendingDelete != null) {
+            pendingDelete = null
+        } else {
+            selectedShot = null
+        }
+    }
 
     Column(
         modifier = Modifier

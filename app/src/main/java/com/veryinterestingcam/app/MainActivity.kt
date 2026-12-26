@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -168,6 +169,18 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // Handle Android system back button/gesture so users return to the last screen
+                BackHandler(enabled = state.showUpdateDialog || state.currentScreen != AppScreen.CAMERA) {
+                    feedbackEngine.playToggleClack()
+                    if (state.showUpdateDialog) {
+                        if (!state.isDownloadingUpdate) {
+                            viewModel.dismissUpdateDialog()
+                        }
+                    } else {
+                        viewModel.navigateBack()
+                    }
+                }
+
                 Box(modifier = Modifier.fillMaxSize().background(ViColors.ChassisGraphite)) {
                     if (!hasCameraPermission) {
                         PermissionHardwareCard(
@@ -316,7 +329,7 @@ class MainActivity : ComponentActivity() {
                                 state = state,
                                 onBack = {
                                     feedbackEngine.playToggleClack()
-                                    viewModel.navigate(AppScreen.CAMERA)
+                                    viewModel.navigateBack()
                                 },
                                 onModeChange = {
                                     feedbackEngine.playToggleClack()
@@ -352,7 +365,7 @@ class MainActivity : ComponentActivity() {
                                 state = state,
                                 onBack = {
                                     feedbackEngine.playToggleClack()
-                                    viewModel.navigate(AppScreen.CAMERA)
+                                    viewModel.navigateBack()
                                 },
                                 onSelectPreset = {
                                     feedbackEngine.playPresetSnap()
@@ -399,7 +412,7 @@ class MainActivity : ComponentActivity() {
                                 shots = state.recentShots,
                                 onBack = {
                                     feedbackEngine.playToggleClack()
-                                    viewModel.navigate(AppScreen.CAMERA)
+                                    viewModel.navigateBack()
                                 },
                                 onDelete = viewModel::deleteShot
                             )

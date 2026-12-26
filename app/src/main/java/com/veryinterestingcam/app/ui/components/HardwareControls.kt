@@ -1,5 +1,6 @@
 package com.veryinterestingcam.app.ui.components
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -32,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +50,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -73,6 +76,8 @@ fun KnurledDialWheel(
     labelCenter: String = "",
     labelRight: String = ""
 ) {
+    val view = LocalView.current
+    val currentOnStepDelta by rememberUpdatedState(onStepDelta)
     var scrollOffset by remember { mutableFloatStateOf(0f) }
     var accumulatedPx by remember { mutableFloatStateOf(0f) }
     val pxPerDetent = 34f
@@ -125,8 +130,9 @@ fun KnurledDialWheel(
                         val steps = (accumulatedPx / pxPerDetent).toInt()
                         if (steps != 0) {
                             accumulatedPx -= steps * pxPerDetent
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             // Dragging left moves to next item (+), dragging right moves to prev (-)
-                            onStepDelta(-steps)
+                            currentOnStepDelta(-steps)
                         }
                     }
                 }
@@ -412,6 +418,7 @@ fun HardwareSlider(
     accentColor: Color = ViColors.SignalOrange,
     onTick: (() -> Unit)? = null
 ) {
+    val view = LocalView.current
     var lastDetent by remember { mutableFloatStateOf(value) }
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -441,6 +448,7 @@ fun HardwareSlider(
                 val span = valueRange.endInclusive - valueRange.start
                 if (onTick != null && span > 0f && abs(next - lastDetent) / span >= 0.06f) {
                     lastDetent = next
+                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     onTick()
                 }
                 onValueChange(next)

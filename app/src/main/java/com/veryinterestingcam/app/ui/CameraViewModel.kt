@@ -169,7 +169,35 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         checkForOtaUpdate(silent = true)
     }
 
+    private val screenBackStack = ArrayDeque<AppScreen>()
+
     fun navigate(screen: AppScreen) {
+        val current = _uiState.value.currentScreen
+        if (screen == current) return
+        if (screen == AppScreen.CAMERA) {
+            screenBackStack.clear()
+        } else {
+            if (screenBackStack.lastOrNull() != current) {
+                screenBackStack.addLast(current)
+            }
+        }
+        navigateInternal(screen)
+    }
+
+    fun navigateBack(): Boolean {
+        val current = _uiState.value.currentScreen
+        val previous = if (screenBackStack.isNotEmpty()) {
+            screenBackStack.removeLast()
+        } else if (current != AppScreen.CAMERA) {
+            AppScreen.CAMERA
+        } else {
+            return false
+        }
+        navigateInternal(previous)
+        return true
+    }
+
+    private fun navigateInternal(screen: AppScreen) {
         if (screen == AppScreen.PRESET_LAB) {
             val active = _uiState.value.activePreset
             val lut = _uiState.value.activeLut
